@@ -1,0 +1,28 @@
+"""Central registry for inspecting configured AI providers."""
+
+from __future__ import annotations
+
+from app.core.config import Settings
+from app.services.ai.base import AIProviderBase, ProviderHealth
+from app.services.ai.providers import (
+    GeminiLLMProvider,
+    GroqWhisperSTTProvider,
+    PiperTTSProvider,
+)
+
+
+class AIProviderRegistry:
+    """Holds provider-independent adapters for LLM, STT, and TTS capabilities."""
+
+    def __init__(self, settings: Settings) -> None:
+        self.llm = GeminiLLMProvider(settings)
+        self.stt = GroqWhisperSTTProvider(settings)
+        self.tts = PiperTTSProvider(settings)
+        self._providers: list[AIProviderBase] = [self.llm, self.stt, self.tts]
+
+    async def check_all(self) -> dict[str, ProviderHealth]:
+        """Collect readiness reports across all registered AI providers."""
+        results: dict[str, ProviderHealth] = {}
+        for provider in self._providers:
+            results[provider.provider_id] = await provider.check_readiness()
+        return results

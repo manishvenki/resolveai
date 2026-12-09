@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools>=75.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "resolveai-api"
+version = "0.1.0"
+description = "ResolveAI Backend API — Intelligent Voice Support & Autonomous Issue Resolution"
+readme = "../../README.md"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi==0.166.0",
+  "uvicorn[standard]==0.56.0",
+  "pydantic==2.14.4",
+  "pydantic-settings==2.16.4",
+  "pymongo==4.20.2",
+  "dnspython==2.9.2",
+  "python-dotenv==1.2.4",
+  "httpx==0.28.1",
+  "websockets==15.0.1",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest==9.2.0",
+  "pytest-asyncio==1.5.0",
+  "ruff==0.17.6",
+  "mypy==2.4.1",
+  "pip-audit==2.9.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["app*"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["app", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "S", "ASYNC"]
+ignore = ["S101"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S101", "S105", "S106"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["."]

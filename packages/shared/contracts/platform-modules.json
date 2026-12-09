@@ -1,0 +1,69 @@
+{
+  "version": "1.0.0",
+  "api_prefix": "/api/v1",
+  "modules": [
+    {
+      "id": "auth",
+      "name": "Authentication & Access",
+      "route_prefix": "/api/v1/auth",
+      "readiness": "planned_stage_2",
+      "description": "JWT/RBAC identity verification, session management, and tenant access boundaries."
+    },
+    {
+      "id": "calls",
+      "name": "Voice Call Sessions",
+      "route_prefix": "/api/v1/calls",
+      "readiness": "planned_stage_2",
+      "description": "Real-time bidirectional WebSocket audio streaming and call lifecycle orchestration."
+    },
+    {
+      "id": "translation",
+      "name": "Multilingual Translation",
+      "route_prefix": "/api/v1/translation",
+      "readiness": "planned_stage_2",
+      "description": "Low-latency speech-to-text, language detection, and multilingual neural synthesis."
+    },
+    {
+      "id": "agents",
+      "name": "AI Agents",
+      "route_prefix": "/api/v1/agents",
+      "readiness": "planned_stage_2",
+      "description": "Autonomous support reasoning graphs, tool-calling guardrails, and escalation logic."
+    },
+    {
+      "id": "resolution",
+      "name": "Issue Resolution Engine",
+      "route_prefix": "/api/v1/resolution",
+      "readiness": "planned_stage_3",
+      "description": "Deterministic action execution, verification loops, and resolution audit trails."
+    },
+    {
+      "id": "customers",
+      "name": "Customer Directory",
+      "route_prefix": "/api/v1/customers",
+      "readiness": "planned_stage_2",
+      "description": "Customer profiles, preferred locales, and interaction history."
+    },
+    {
+      "id": "tickets",
+      "name": "Support Tickets",
+      "route_prefix": "/api/v1/tickets",
+      "readiness": "planned_stage_2",
+      "description": "Structured incident lifecycle tracking, SLA state, and handoff context."
+    },
+    {
+      "id": "knowledge",
+      "name": "Knowledge Base",
+      "route_prefix": "/api/v1/knowledge",
+      "readiness": "planned_stage_3",
+      "description": "Indexed runbooks, policy retrieval, and grounded citation sources."
+    },
+    {
+      "id": "analytics",
+      "name": "Telemetry & Analytics",
+      "route_prefix": "/api/v1/analytics",
+      "readiness": "planned_stage_3",
+      "description": "Operational metrics, resolution rates, latency percentiles, and quality audits."
+    }
+  ]
+}

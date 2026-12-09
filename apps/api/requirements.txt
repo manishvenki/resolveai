@@ -1,0 +1,9 @@
+fastapi==0.166.0
+uvicorn[standard]==0.56.0
+pydantic==2.14.4
+pydantic-settings==2.16.4
+pymongo==4.20.2
+dnspython==2.9.2
+python-dotenv==1.2.4
+httpx==0.28.1
+websockets==15.0.1

@@ -1,0 +1,17 @@
+{
+  "name": "resolveai",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ResolveAI — Intelligent Voice Support & Autonomous Issue Resolution Platform",
+  "workspaces": [
+    "apps/web",
+    "packages/shared"
+  ],
+  "scripts": {
+    "dev:web": "npm run dev --workspace=@resolveai/web",
+    "build:web": "npm run build --workspace=@resolveai/web",
+    "typecheck:web": "npm run typecheck --workspace=@resolveai/web",
+    "lint:web": "npm run lint --workspace=@resolveai/web",
+    "test:web": "npm run test --workspace=@resolveai/web"
+  }
+}
