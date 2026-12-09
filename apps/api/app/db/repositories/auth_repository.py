@@ -3,20 +3,42 @@
 from __future__ import annotations
 
 import asyncio
+import math
+import re
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
-from pymongo import ASCENDING, IndexModel, ReturnDocument
+from pydantic import BaseModel
+from pymongo import ASCENDING, DESCENDING, IndexModel, ReturnDocument
 from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import DuplicateKeyError
 
 from app.core.exceptions import ConflictError
 from app.core.security import UserRole
-from app.models.user import AuthSessionRecord, SecurityTokenRecord, TokenKind, UserRecord, utc_now
+from app.models.user import (
+    AuthSessionRecord,
+    SecurityTokenRecord,
+    TokenKind,
+    UserAccountStatus,
+    UserRecord,
+    utc_now,
+)
+
+
+class UserOverviewStats(BaseModel):
+    """Aggregated user population counts computed at the storage layer."""
+
+    total_users: int
+    active_users: int
+    suspended_users: int
+    deactivated_users: int
+    verified_users: int
+    unverified_users: int
+    users_by_role: dict[str, int]
 
 
 class AuthRepository(Protocol):
-    """Data-access interface decoupling auth business logic from MongoDB driver details."""
+    """Data-access interface decoupling auth & admin logic from MongoDB driver details."""
 
     async def ensure_indexes(self) -> None: ...
 
@@ -30,13 +52,42 @@ class AuthRepository(Protocol):
 
     async def list_users(self, limit: int = 100) -> list[UserRecord]: ...
 
+    async def query_users(
+        self,
+        *,
+        search: str | None = None,
+        role: UserRole | None = None,
+        allowed_roles: set[UserRole] | None = None,
+        status: UserAccountStatus | None = None,
+        is_email_verified: bool | None = None,
+        sort_order: Literal["asc", "desc"] = "desc",
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[UserRecord], int]: ...
+
     async def update_user_fields(
         self, user_id: str, fields: dict[str, Any]
     ) -> UserRecord | None: ...
 
+    async def update_user_with_last_admin_guard(
+        self,
+        *,
+        user_id: str,
+        fields: dict[str, Any],
+        previous_role: UserRole,
+        previous_status: UserAccountStatus,
+        previous_is_active: bool,
+    ) -> UserRecord | None: ...
+
     async def count_users_by_role(self, role: UserRole) -> int: ...
 
+    async def count_active_users_by_role(self, role: UserRole) -> int: ...
+
+    async def get_user_overview_stats(self) -> UserOverviewStats: ...
+
     async def create_session(self, session: AuthSessionRecord) -> AuthSessionRecord: ...
+
+    async def get_session_by_id(self, session_id: str) -> AuthSessionRecord | None: ...
 
     async def rotate_session(
         self,
@@ -53,10 +104,22 @@ class AuthRepository(Protocol):
 
     async def revoke_session_by_hash(self, token_hash: str, reason: str) -> bool: ...
 
+    async def revoke_session_by_id(
+        self,
+        session_id: str,
+        reason: str,
+        *,
+        expected_user_id: str | None = None,
+    ) -> AuthSessionRecord | None: ...
+
     async def revoke_all_user_sessions(self, user_id: str, reason: str) -> int: ...
 
     async def list_active_sessions(
         self, user_id: str, now: datetime
+    ) -> list[AuthSessionRecord]: ...
+
+    async def list_user_sessions_admin(
+        self, user_id: str, *, include_revoked: bool = True, limit: int = 50
     ) -> list[AuthSessionRecord]: ...
 
     async def create_security_token(
@@ -87,7 +150,7 @@ class AuthRepository(Protocol):
 
 
 class MongoAuthRepository:
-    """PyMongo Async implementation of AuthRepository with unique & TTL indexes."""
+    """PyMongo Async implementation of AuthRepository with unique, compound, & TTL indexes."""
 
     USERS_COLLECTION = "users"
     SESSIONS_COLLECTION = "auth_sessions"
@@ -109,7 +172,7 @@ class MongoAuthRepository:
         return self._reset_tokens
 
     async def ensure_indexes(self) -> None:
-        """Create required unique, lookup, and TTL indexes idempotently."""
+        """Create required unique, compound, lookup, and TTL indexes idempotently."""
         await self._users.create_indexes(
             [
                 IndexModel([("id", ASCENDING)], unique=True, name="uq_users_id"),
@@ -119,6 +182,18 @@ class MongoAuthRepository:
                     unique=True,
                     sparse=True,
                     name="uq_users_google_subject",
+                ),
+                IndexModel(
+                    [("role", ASCENDING), ("is_active", ASCENDING), ("created_at", DESCENDING)],
+                    name="idx_users_role_active_created",
+                ),
+                IndexModel(
+                    [("status", ASCENDING), ("created_at", DESCENDING)],
+                    name="idx_users_status_created",
+                ),
+                IndexModel(
+                    [("is_email_verified", ASCENDING), ("created_at", DESCENDING)],
+                    name="idx_users_verified_created",
                 ),
             ]
         )
@@ -133,6 +208,10 @@ class MongoAuthRepository:
                 IndexModel(
                     [("user_id", ASCENDING), ("family_id", ASCENDING)],
                     name="idx_sessions_user_family",
+                ),
+                IndexModel(
+                    [("user_id", ASCENDING), ("is_revoked", ASCENDING), ("expires_at", ASCENDING)],
+                    name="idx_sessions_user_revoked_expires",
                 ),
                 IndexModel(
                     [("expires_at", ASCENDING)],
@@ -215,9 +294,83 @@ class MongoAuthRepository:
         return self._doc_to_user(doc)
 
     async def list_users(self, limit: int = 100) -> list[UserRecord]:
-        cursor = self._users.find({}).sort("created_at", -1).limit(limit)
+        cursor = self._users.find({}).sort("created_at", DESCENDING).limit(limit)
         docs = await cursor.to_list(length=limit)
         return [UserRecord.model_validate({k: v for k, v in d.items() if k != "_id"}) for d in docs]
+
+    async def query_users(
+        self,
+        *,
+        search: str | None = None,
+        role: UserRole | None = None,
+        allowed_roles: set[UserRole] | None = None,
+        status: UserAccountStatus | None = None,
+        is_email_verified: bool | None = None,
+        sort_order: Literal["asc", "desc"] = "desc",
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[UserRecord], int]:
+        conditions: list[dict[str, Any]] = []
+
+        if search and search.strip():
+            escaped = re.escape(search.strip())
+            conditions.append(
+                {
+                    "$or": [
+                        {"full_name": {"$regex": escaped, "$options": "i"}},
+                        {"email": {"$regex": escaped, "$options": "i"}},
+                    ]
+                }
+            )
+
+        if allowed_roles is not None:
+            allowed_values = [r.value for r in allowed_roles]
+            if role is not None:
+                if role not in allowed_roles:
+                    return [], 0
+                conditions.append({"role": role.value})
+            else:
+                conditions.append({"role": {"$in": allowed_values}})
+        elif role is not None:
+            conditions.append({"role": role.value})
+
+        if status is not None:
+            if status == "active":
+                conditions.append(
+                    {
+                        "$or": [
+                            {"status": "active"},
+                            {"status": {"$exists": False}, "is_active": True},
+                        ]
+                    }
+                )
+            elif status == "suspended":
+                conditions.append(
+                    {
+                        "$or": [
+                            {"status": "suspended"},
+                            {"status": {"$exists": False}, "is_active": False},
+                        ]
+                    }
+                )
+            else:
+                conditions.append({"status": status})
+
+        if is_email_verified is not None:
+            conditions.append({"is_email_verified": is_email_verified})
+
+        flt: dict[str, Any] = {"$and": conditions} if conditions else {}
+        total = int(await self._users.count_documents(flt))
+        if total == 0:
+            return [], 0
+
+        direction = ASCENDING if sort_order == "asc" else DESCENDING
+        skip = max(0, (page - 1) * page_size)
+        cursor = self._users.find(flt).sort("created_at", direction).skip(skip).limit(page_size)
+        docs = await cursor.to_list(length=page_size)
+        return [
+            UserRecord.model_validate({k: v for k, v in d.items() if k != "_id"}) for d in docs
+        ], total
 
     async def update_user_fields(
         self, user_id: str, fields: dict[str, Any]
@@ -237,13 +390,114 @@ class MongoAuthRepository:
             raise ConflictError("Account field update conflicts with an existing record.") from exc
         return self._doc_to_user(doc)
 
+    async def update_user_with_last_admin_guard(
+        self,
+        *,
+        user_id: str,
+        fields: dict[str, Any],
+        previous_role: UserRole,
+        previous_status: UserAccountStatus,
+        previous_is_active: bool,
+    ) -> UserRecord | None:
+        """Apply a role/status update while guaranteeing >=1 active SUPER_ADMIN remains."""
+        reduces_super_admin = previous_role == UserRole.SUPER_ADMIN and previous_is_active and (
+            fields.get("role", previous_role.value) != UserRole.SUPER_ADMIN.value
+            or fields.get("is_active", previous_is_active) is False
+            or fields.get("status", previous_status) != "active"
+        )
+        if reduces_super_admin and await self.count_active_users_by_role(UserRole.SUPER_ADMIN) <= 1:
+            raise ConflictError(
+                "Cannot demote, suspend, or deactivate the final active SUPER_ADMIN.",
+                code="LAST_SUPER_ADMIN_PROTECTED",
+            )
+
+        updated = await self.update_user_fields(user_id, fields)
+        if updated is None:
+            return None
+
+        if reduces_super_admin and await self.count_active_users_by_role(UserRole.SUPER_ADMIN) < 1:
+            # Compensating rollback if a concurrent request removed the other SUPER_ADMIN.
+            await self.update_user_fields(
+                user_id,
+                {
+                    "role": previous_role.value,
+                    "status": previous_status,
+                    "is_active": previous_is_active,
+                },
+            )
+            raise ConflictError(
+                "Cannot demote, suspend, or deactivate the final active SUPER_ADMIN.",
+                code="LAST_SUPER_ADMIN_PROTECTED",
+            )
+        return updated
+
     async def count_users_by_role(self, role: UserRole) -> int:
         count = await self._users.count_documents({"role": role.value})
         return int(count)
 
+    async def count_active_users_by_role(self, role: UserRole) -> int:
+        count = await self._users.count_documents({"role": role.value, "is_active": True})
+        return int(count)
+
+    async def get_user_overview_stats(self) -> UserOverviewStats:
+        pipeline: list[dict[str, Any]] = [
+            {
+                "$project": {
+                    "role": 1,
+                    "is_email_verified": 1,
+                    "effective_status": {
+                        "$ifNull": [
+                            "$status",
+                            {"$cond": [{"$eq": ["$is_active", True]}, "active", "suspended"]},
+                        ]
+                    },
+                }
+            },
+            {
+                "$facet": {
+                    "totals": [{"$count": "count"}],
+                    "by_status": [{"$group": {"_id": "$effective_status", "count": {"$sum": 1}}}],
+                    "by_role": [{"$group": {"_id": "$role", "count": {"$sum": 1}}}],
+                    "by_verified": [
+                        {"$group": {"_id": "$is_email_verified", "count": {"$sum": 1}}}
+                    ],
+                }
+            },
+        ]
+        cursor = await self._users.aggregate(pipeline)
+        rows = await cursor.to_list(length=1)
+        data = rows[0] if rows else {}
+
+        totals = data.get("totals", [])
+        total_users = int(totals[0]["count"]) if totals else 0
+
+        status_map = {item["_id"]: int(item["count"]) for item in data.get("by_status", [])}
+        role_map = {r.value: 0 for r in UserRole}
+        for item in data.get("by_role", []):
+            if item.get("_id") in role_map:
+                role_map[str(item["_id"])] = int(item["count"])
+
+        verified_map = {
+            bool(item["_id"]): int(item["count"]) for item in data.get("by_verified", [])
+        }
+
+        return UserOverviewStats(
+            total_users=total_users,
+            active_users=status_map.get("active", 0),
+            suspended_users=status_map.get("suspended", 0),
+            deactivated_users=status_map.get("deactivated", 0),
+            verified_users=verified_map.get(True, 0),
+            unverified_users=verified_map.get(False, 0),
+            users_by_role=role_map,
+        )
+
     async def create_session(self, session: AuthSessionRecord) -> AuthSessionRecord:
         await self._sessions.insert_one(session.model_dump(mode="python"))
         return session
+
+    async def get_session_by_id(self, session_id: str) -> AuthSessionRecord | None:
+        doc = await self._sessions.find_one({"id": session_id})
+        return self._doc_to_session(doc)
 
     async def rotate_session(
         self,
@@ -302,6 +556,29 @@ class MongoAuthRepository:
         )
         return int(result.modified_count) > 0
 
+    async def revoke_session_by_id(
+        self,
+        session_id: str,
+        reason: str,
+        *,
+        expected_user_id: str | None = None,
+    ) -> AuthSessionRecord | None:
+        flt: dict[str, Any] = {"id": session_id, "is_revoked": False}
+        if expected_user_id is not None:
+            flt["user_id"] = expected_user_id
+        doc = await self._sessions.find_one_and_update(
+            flt,
+            {
+                "$set": {
+                    "is_revoked": True,
+                    "revoked_reason": reason,
+                    "last_used_at": utc_now(),
+                }
+            },
+            return_document=ReturnDocument.AFTER,
+        )
+        return self._doc_to_session(doc)
+
     async def revoke_all_user_sessions(self, user_id: str, reason: str) -> int:
         result = await self._sessions.update_many(
             {"user_id": user_id, "is_revoked": False},
@@ -322,8 +599,22 @@ class MongoAuthRepository:
                 "is_revoked": False,
                 "expires_at": {"$gt": now},
             }
-        ).sort("last_used_at", -1)
+        ).sort("last_used_at", DESCENDING)
         docs = await cursor.to_list(length=50)
+        return [
+            AuthSessionRecord.model_validate({k: v for k, v in d.items() if k != "_id"})
+            for d in docs
+        ]
+
+    async def list_user_sessions_admin(
+        self, user_id: str, *, include_revoked: bool = True, limit: int = 50
+    ) -> list[AuthSessionRecord]:
+        flt: dict[str, Any] = {"user_id": user_id}
+        if not include_revoked:
+            flt["is_revoked"] = False
+            flt["expires_at"] = {"$gt": utc_now()}
+        cursor = self._sessions.find(flt).sort("last_used_at", DESCENDING).limit(limit)
+        docs = await cursor.to_list(length=limit)
         return [
             AuthSessionRecord.model_validate({k: v for k, v in d.items() if k != "_id"})
             for d in docs
@@ -433,36 +724,125 @@ class InMemoryAuthRepository:
         ordered = sorted(self._users.values(), key=lambda u: u.created_at, reverse=True)
         return [u.model_copy(deep=True) for u in ordered[:limit]]
 
+    async def query_users(
+        self,
+        *,
+        search: str | None = None,
+        role: UserRole | None = None,
+        allowed_roles: set[UserRole] | None = None,
+        status: UserAccountStatus | None = None,
+        is_email_verified: bool | None = None,
+        sort_order: Literal["asc", "desc"] = "desc",
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[UserRecord], int]:
+        needle = search.strip().lower() if search and search.strip() else None
+        filtered: list[UserRecord] = []
+        for user in self._users.values():
+            if needle and needle not in user.full_name.lower() and needle not in user.email.lower():
+                continue
+            if allowed_roles is not None and user.role not in allowed_roles:
+                continue
+            if role is not None and user.role != role:
+                continue
+            if status is not None and user.status != status:
+                continue
+            if is_email_verified is not None and user.is_email_verified != is_email_verified:
+                continue
+            filtered.append(user.model_copy(deep=True))
+
+        filtered.sort(key=lambda u: u.created_at, reverse=(sort_order == "desc"))
+        total = len(filtered)
+        start = max(0, (page - 1) * page_size)
+        return filtered[start : start + page_size], total
+
+    def _apply_user_update_unlocked(
+        self, user_id: str, fields: dict[str, Any]
+    ) -> UserRecord | None:
+        user = self._users.get(user_id)
+        if user is None:
+            return None
+        new_google_subject = fields.get("google_subject")
+        if new_google_subject:
+            for other_id, other in self._users.items():
+                if other_id != user_id and other.google_subject == new_google_subject:
+                    raise ConflictError("Google account is already linked to another user.")
+        new_email = fields.get("email")
+        if new_email:
+            for other_id, other in self._users.items():
+                if other_id != user_id and other.email == new_email:
+                    raise ConflictError("Email is already registered.")
+        merged = {**user.model_dump(mode="python"), **fields, "updated_at": utc_now()}
+        updated = UserRecord.model_validate(merged)
+        self._users[user_id] = updated
+        return updated.model_copy(deep=True)
+
     async def update_user_fields(
         self, user_id: str, fields: dict[str, Any]
     ) -> UserRecord | None:
         async with self._lock:
-            user = self._users.get(user_id)
-            if user is None:
-                return None
-            new_google_subject = fields.get("google_subject")
-            if new_google_subject:
-                for other_id, other in self._users.items():
-                    if other_id != user_id and other.google_subject == new_google_subject:
-                        raise ConflictError("Google account is already linked to another user.")
-            new_email = fields.get("email")
-            if new_email:
-                for other_id, other in self._users.items():
-                    if other_id != user_id and other.email == new_email:
-                        raise ConflictError("Email is already registered.")
-            merged = {**user.model_dump(mode="python"), **fields, "updated_at": utc_now()}
-            updated = UserRecord.model_validate(merged)
-            self._users[user_id] = updated
-            return updated.model_copy(deep=True)
+            return self._apply_user_update_unlocked(user_id, fields)
+
+    async def update_user_with_last_admin_guard(
+        self,
+        *,
+        user_id: str,
+        fields: dict[str, Any],
+        previous_role: UserRole,
+        previous_status: UserAccountStatus,
+        previous_is_active: bool,
+    ) -> UserRecord | None:
+        async with self._lock:
+            reduces_super_admin = previous_role == UserRole.SUPER_ADMIN and previous_is_active and (
+                fields.get("role", previous_role.value) != UserRole.SUPER_ADMIN.value
+                or fields.get("is_active", previous_is_active) is False
+                or fields.get("status", previous_status) != "active"
+            )
+            if reduces_super_admin:
+                active_admins = sum(
+                    1
+                    for u in self._users.values()
+                    if u.role == UserRole.SUPER_ADMIN and u.is_active
+                )
+                if active_admins <= 1:
+                    raise ConflictError(
+                        "Cannot demote, suspend, or deactivate the final active SUPER_ADMIN.",
+                        code="LAST_SUPER_ADMIN_PROTECTED",
+                    )
+            return self._apply_user_update_unlocked(user_id, fields)
 
     async def count_users_by_role(self, role: UserRole) -> int:
         return sum(1 for u in self._users.values() if u.role == role)
+
+    async def count_active_users_by_role(self, role: UserRole) -> int:
+        return sum(1 for u in self._users.values() if u.role == role and u.is_active)
+
+    async def get_user_overview_stats(self) -> UserOverviewStats:
+        users = list(self._users.values())
+        role_map = {r.value: 0 for r in UserRole}
+        for u in users:
+            role_map[u.role.value] = role_map.get(u.role.value, 0) + 1
+        return UserOverviewStats(
+            total_users=len(users),
+            active_users=sum(1 for u in users if u.status == "active"),
+            suspended_users=sum(1 for u in users if u.status == "suspended"),
+            deactivated_users=sum(1 for u in users if u.status == "deactivated"),
+            verified_users=sum(1 for u in users if u.is_email_verified),
+            unverified_users=sum(1 for u in users if not u.is_email_verified),
+            users_by_role=role_map,
+        )
 
     async def create_session(self, session: AuthSessionRecord) -> AuthSessionRecord:
         async with self._lock:
             stored = session.model_copy(deep=True)
             self._sessions[stored.refresh_token_hash] = stored
             return stored.model_copy(deep=True)
+
+    async def get_session_by_id(self, session_id: str) -> AuthSessionRecord | None:
+        for sess in self._sessions.values():
+            if sess.id == session_id:
+                return sess.model_copy(deep=True)
+        return None
 
     async def rotate_session(
         self,
@@ -515,6 +895,29 @@ class InMemoryAuthRepository:
             )
             return True
 
+    async def revoke_session_by_id(
+        self,
+        session_id: str,
+        reason: str,
+        *,
+        expected_user_id: str | None = None,
+    ) -> AuthSessionRecord | None:
+        async with self._lock:
+            for token_hash, sess in list(self._sessions.items()):
+                if sess.id == session_id and not sess.is_revoked:
+                    if expected_user_id is not None and sess.user_id != expected_user_id:
+                        return None
+                    revoked = sess.model_copy(
+                        update={
+                            "is_revoked": True,
+                            "revoked_reason": reason,
+                            "last_used_at": utc_now(),
+                        }
+                    )
+                    self._sessions[token_hash] = revoked
+                    return revoked.model_copy(deep=True)
+            return None
+
     async def revoke_all_user_sessions(self, user_id: str, reason: str) -> int:
         async with self._lock:
             count = 0
@@ -538,6 +941,19 @@ class InMemoryAuthRepository:
         ]
         active.sort(key=lambda s: s.last_used_at, reverse=True)
         return active
+
+    async def list_user_sessions_admin(
+        self, user_id: str, *, include_revoked: bool = True, limit: int = 50
+    ) -> list[AuthSessionRecord]:
+        now = utc_now()
+        items = [
+            s.model_copy(deep=True)
+            for s in self._sessions.values()
+            if s.user_id == user_id
+            and (include_revoked or (not s.is_revoked and s.expires_at > now))
+        ]
+        items.sort(key=lambda s: s.last_used_at, reverse=True)
+        return items[:limit]
 
     async def create_security_token(
         self,
@@ -590,3 +1006,8 @@ class InMemoryAuthRepository:
             count = 1 if current is None or current[1] <= now else current[0] + 1
             self._rate_limits[bucket_key] = (count, expires_at)
             return count <= limit, count
+
+
+def compute_total_pages(total: int, page_size: int) -> int:
+    """Compute bounded page count (minimum 1 page)."""
+    return max(1, math.ceil(total / max(1, page_size)))

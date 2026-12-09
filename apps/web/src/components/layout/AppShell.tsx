@@ -4,6 +4,7 @@ import {
   BookOpen,
   Bot,
   CheckCircle2,
+  FileSearch,
   Globe,
   Layers,
   LogOut,
@@ -58,7 +59,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, logout, hasRole } = useAuth();
+  const { user, logout, hasPermission } = useAuth();
 
   const healthQuery = useQuery({
     queryKey: ["system-health"],
@@ -136,7 +137,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 {publicEnv.appName}
               </span>
               <Badge variant="accent" className="px-1.5 py-0 text-[10px]">
-                Stage 2
+                Stage 3
               </Badge>
             </div>
             <p className="truncate text-[11px] text-[#7D8594]">
@@ -147,15 +148,32 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <nav aria-label="Primary navigation" className="space-y-6">
           {renderNavSection("Workspace", foundationLinks)}
-          {hasRole("SUPER_ADMIN") &&
-            renderNavSection("Administration", [
-              {
-                to: "/admin/users",
-                label: "User & Role Access",
-                icon: <Shield className="h-4 w-4" />,
-                badge: "Admin",
-              },
-            ])}
+          {(hasPermission("users:read") || hasPermission("audit:read")) &&
+            renderNavSection(
+              "Administration",
+              [
+                ...(hasPermission("users:read")
+                  ? [
+                      {
+                        to: "/admin/users",
+                        label: "User & Role Access",
+                        icon: <Shield className="h-4 w-4" />,
+                        badge: "RBAC",
+                      },
+                    ]
+                  : []),
+                ...(hasPermission("audit:read")
+                  ? [
+                      {
+                        to: "/admin/audit-logs",
+                        label: "Security Audit Logs",
+                        icon: <FileSearch className="h-4 w-4" />,
+                        badge: "Audit",
+                      },
+                    ]
+                  : []),
+              ],
+            )}
           {renderNavSection("Domain Boundaries", domainBoundaryLinks)}
         </nav>
       </div>

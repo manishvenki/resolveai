@@ -1,6 +1,6 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import { KeyRound, LogOut, ShieldCheck, UserCheck } from "lucide-react";
+import { KeyRound, LogOut, ShieldCheck, Trash2, UserCheck } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import {
   Badge,
@@ -13,20 +13,41 @@ import {
   ErrorState,
   Input,
   LoadingState,
+  Modal,
   SuccessBanner,
   Table,
   type TableColumn,
 } from "@/components/ui";
-import type { SessionSummary } from "@resolveai/shared";
+import type { SessionSummary, UserAccountStatus } from "@resolveai/shared";
 import { useAuth } from "@/features/auth/AuthContext";
-import { fetchActiveSessions, updateCurrentProfile } from "@/lib/api/auth";
+import {
+  fetchActiveSessions,
+  revokeOwnSession,
+  updateCurrentProfile,
+} from "@/lib/api/auth";
 import { ApiClientError } from "@/lib/api/client";
+
+function accountStatusVariant(status: UserAccountStatus) {
+  switch (status) {
+    case "active":
+      return "success";
+    case "suspended":
+      return "warning";
+    case "deactivated":
+      return "danger";
+  }
+}
 
 export function ProfilePage() {
   const { user, refreshUser, logoutAll } = useAuth();
+  const queryClient = useQueryClient();
   const [fullName, setFullName] = useState(user?.full_name ?? "");
   const [profileMessage, setProfileMessage] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+  const [sessionError, setSessionError] = useState<string | null>(null);
+  const [sessionToRevoke, setSessionToRevoke] = useState<SessionSummary | null>(null);
+  const [confirmLogoutAllOpen, setConfirmLogoutAllOpen] = useState(false);
   const [isRevokingAll, setIsRevokingAll] = useState(false);
 
   const sessionsQuery = useQuery({
@@ -61,12 +82,30 @@ export function ProfilePage() {
     updateMutation.mutate(fullName.trim());
   };
 
+  const revokeSessionMutation = useMutation({
+    mutationFn: (sessionId: string) => revokeOwnSession(sessionId),
+    onSuccess: async (res) => {
+      setSessionToRevoke(null);
+      setSessionError(null);
+      setSessionNotice(res.message);
+      await queryClient.invalidateQueries({ queryKey: ["auth-sessions"] });
+    },
+    onError: (err) => {
+      setSessionToRevoke(null);
+      setSessionNotice(null);
+      setSessionError(
+        err instanceof ApiClientError ? err.message : "Failed to revoke session.",
+      );
+    },
+  });
+
   const handleLogoutAll = async () => {
     setIsRevokingAll(true);
     try {
       await logoutAll();
     } finally {
       setIsRevokingAll(false);
+      setConfirmLogoutAllOpen(false);
     }
   };
 
@@ -94,6 +133,29 @@ export function ProfilePage() {
         <span className="font-mono text-xs text-[#9AA2B1]">
           {new Date(s.last_used_at).toLocaleString()}
         </span>
+      ),
+    },
+    {
+      key: "expires",
+      header: "Expires",
+      render: (s) => (
+        <span className="font-mono text-xs text-[#7D8594]">
+          {new Date(s.expires_at).toLocaleString()}
+        </span>
+      ),
+    },
+    {
+      key: "actions",
+      header: "Action",
+      render: (s) => (
+        <Button
+          variant="ghost"
+          size="sm"
+          leftIcon={<Trash2 className="h-3.5 w-3.5 text-[#FCA5A5]" />}
+          onClick={() => setSessionToRevoke(s)}
+        >
+          Revoke
+        </Button>
       ),
     },
   ];
@@ -125,7 +187,7 @@ export function ProfilePage() {
           size="md"
           isLoading={isRevokingAll}
           leftIcon={<LogOut className="h-4 w-4" />}
-          onClick={() => void handleLogoutAll()}
+          onClick={() => setConfirmLogoutAllOpen(true)}
         >
           Sign Out All Devices
         </Button>
@@ -199,15 +261,36 @@ export function ProfilePage() {
             </div>
             <div className="flex items-center justify-between border-b border-[#1E222B] pb-2.5">
               <span className="text-[#8D96A6]">Account Status</span>
-              <Badge variant={user.is_active ? "success" : "danger"} dot>
-                {user.is_active ? "Active" : "Disabled"}
+              <Badge variant={accountStatusVariant(user.status)} dot>
+                {user.status}
               </Badge>
             </div>
+            {user.status_reason && (
+              <div className="rounded-lg border border-[#F59E0B]/25 bg-[#F59E0B]/10 px-3 py-2 text-[11px] text-[#FCD34D]">
+                Status note: {user.status_reason}
+              </div>
+            )}
             <div className="flex items-center justify-between border-b border-[#1E222B] pb-2.5">
               <span className="text-[#8D96A6]">Google OAuth Link</span>
               <Badge variant={user.has_google_linked ? "info" : "neutral"}>
                 {user.has_google_linked ? "Linked" : "Not linked"}
               </Badge>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 border-b border-[#1E222B] pb-2.5 text-[11px]">
+              <div>
+                <span className="text-[#8D96A6] block">Created</span>
+                <span className="font-mono text-[#D1D7E2]">
+                  {new Date(user.created_at).toLocaleString()}
+                </span>
+              </div>
+              <div>
+                <span className="text-[#8D96A6] block">Last Login</span>
+                <span className="font-mono text-[#D1D7E2]">
+                  {user.last_login_at
+                    ? new Date(user.last_login_at).toLocaleString()
+                    : "N/A"}
+                </span>
+              </div>
             </div>
             <div className="space-y-2">
               <span className="text-[#8D96A6] block">Effective Permissions</span>
@@ -228,6 +311,17 @@ export function ProfilePage() {
           <KeyRound className="h-4 w-4 text-[#FF6B2C]" />
           <h2 className="text-base font-semibold text-white">Active Refresh Sessions</h2>
         </div>
+
+        {sessionNotice && (
+          <SuccessBanner title="Session updated" message={sessionNotice} />
+        )}
+        {sessionError && (
+          <ErrorState
+            title="Session revocation failed"
+            message={sessionError}
+            onRetry={() => setSessionError(null)}
+          />
+        )}
 
         {sessionsQuery.isLoading ? (
           <LoadingState title="Loading active sessions" />
@@ -250,6 +344,75 @@ export function ProfilePage() {
           />
         )}
       </section>
+
+      <Modal
+        open={sessionToRevoke !== null}
+        onClose={() => setSessionToRevoke(null)}
+        title="Revoke Refresh Session"
+        description="This immediately invalidates the refresh token for this device session."
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setSessionToRevoke(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              isLoading={revokeSessionMutation.isPending}
+              onClick={() => {
+                if (sessionToRevoke) {
+                  revokeSessionMutation.mutate(sessionToRevoke.id);
+                }
+              }}
+            >
+              Confirm Revocation
+            </Button>
+          </>
+        }
+      >
+        {sessionToRevoke && (
+          <div className="space-y-2 text-xs text-[#C7CEDB]">
+            <p>Client: {sessionToRevoke.user_agent || "Browser session"}</p>
+            <p className="font-mono text-[#8D96A6]">
+              IP: {sessionToRevoke.ip_address || "-"}
+            </p>
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={confirmLogoutAllOpen}
+        onClose={() => setConfirmLogoutAllOpen(false)}
+        title="Sign Out All Devices"
+        description="All active sessions including your current browser session will be revoked."
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setConfirmLogoutAllOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              isLoading={isRevokingAll}
+              onClick={() => void handleLogoutAll()}
+            >
+              Sign Out Everything
+            </Button>
+          </>
+        }
+      >
+        <p className="text-xs text-[#C7CEDB]">
+          You will be redirected to the sign-in screen and required to re-authenticate.
+        </p>
+      </Modal>
     </motion.div>
   );
 }

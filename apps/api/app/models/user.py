@@ -5,11 +5,12 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.core.security import UserRole
 
 TokenKind = Literal["email_verification", "password_reset"]
+UserAccountStatus = Literal["active", "suspended", "deactivated"]
 
 
 def utc_now() -> datetime:
@@ -28,9 +29,22 @@ class UserRecord(BaseModel):
     role: UserRole = UserRole.SUPPORT_AGENT
     is_email_verified: bool = False
     is_active: bool = True
+    status: UserAccountStatus = "active"
+    status_reason: str | None = None
+    suspended_at: datetime | None = None
+    status_updated_by: str | None = None
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
     last_login_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def sync_status_and_is_active(self) -> UserRecord:
+        """Keep legacy is_active boolean and status lifecycle enum aligned."""
+        if not self.is_active and self.status == "active":
+            self.status = "suspended"
+        elif self.status != "active":
+            self.is_active = False
+        return self
 
 
 class AuthSessionRecord(BaseModel):

@@ -8,7 +8,7 @@ from datetime import datetime
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 from app.core.security import Permission, UserRole, get_permissions_for_role
-from app.models.user import UserRecord
+from app.models.user import UserAccountStatus, UserRecord
 
 _UPPER_RE = re.compile(r"[A-Z]")
 _LOWER_RE = re.compile(r"[a-z]")
@@ -164,6 +164,9 @@ class UserPublic(BaseModel):
     permissions: list[Permission]
     is_email_verified: bool
     is_active: bool
+    status: UserAccountStatus
+    status_reason: str | None = None
+    suspended_at: datetime | None = None
     has_google_linked: bool
     created_at: datetime
     updated_at: datetime
@@ -181,6 +184,9 @@ class UserPublic(BaseModel):
             permissions=perms,
             is_email_verified=user.is_email_verified,
             is_active=user.is_active,
+            status=user.status,
+            status_reason=user.status_reason,
+            suspended_at=user.suspended_at,
             has_google_linked=user.google_subject is not None,
             created_at=user.created_at,
             updated_at=user.updated_at,
@@ -212,11 +218,13 @@ class ActionMessagePayload(BaseModel):
 
 
 class SessionSummary(BaseModel):
-    """Sanitized active session metadata for user inspection."""
+    """Sanitized session metadata for user & admin inspection (no raw tokens or hashes)."""
 
     id: str
     user_agent: str | None = None
     ip_address: str | None = None
+    is_revoked: bool = False
+    revoked_reason: str | None = None
     created_at: datetime
     last_used_at: datetime
     expires_at: datetime

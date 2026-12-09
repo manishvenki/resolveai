@@ -12,9 +12,12 @@ from app.core.config import Settings
 from app.core.exceptions import ForbiddenError, UnauthorizedError
 from app.core.security import Permission, UserRole, get_permissions_for_role
 from app.db.mongodb import MongoDatabaseManager
+from app.db.repositories.audit_repository import AuditRepository
 from app.db.repositories.auth_repository import AuthRepository
 from app.models.user import UserRecord
+from app.services.admin.service import AdminService
 from app.services.ai.registry import AIProviderRegistry
+from app.services.audit.service import AuditService
 from app.services.auth.email_service import EmailService
 from app.services.auth.google_oauth import GoogleOAuthVerifier
 from app.services.auth.password import PasswordService
@@ -58,6 +61,12 @@ def get_auth_repository(request: Request) -> AuthRepository:
     return repo
 
 
+def get_audit_repository(request: Request) -> AuditRepository:
+    """Return the active AuditRepository (MongoDB Atlas or isolated test repository)."""
+    repo: AuditRepository = request.app.state.audit_repository
+    return repo
+
+
 def get_password_service(request: Request) -> PasswordService:
     """Return the application-scoped PasswordService."""
     service: PasswordService = request.app.state.password_service
@@ -80,6 +89,11 @@ def get_google_verifier(request: Request) -> GoogleOAuthVerifier:
     """Return the application-scoped GoogleOAuthVerifier."""
     verifier: GoogleOAuthVerifier = request.app.state.google_verifier
     return verifier
+
+
+def get_audit_service(request: Request) -> AuditService:
+    """Construct an AuditService backed by the active AuditRepository."""
+    return AuditService(get_audit_repository(request))
 
 
 def get_session_service(request: Request) -> SessionService:
@@ -113,6 +127,16 @@ def get_auth_service(request: Request) -> AuthService:
         session_service=SessionService(settings, repository, token_service),
         email_service=get_email_service(request),
         google_verifier=get_google_verifier(request),
+        audit_service=get_audit_service(request),
+    )
+
+
+def get_admin_service(request: Request) -> AdminService:
+    """Construct an AdminService wired with repositories and audit logging."""
+    return AdminService(
+        repository=get_auth_repository(request),
+        password_service=get_password_service(request),
+        audit_service=get_audit_service(request),
     )
 
 
@@ -172,6 +196,8 @@ DbManagerDep = Annotated[MongoDatabaseManager, Depends(get_db_manager)]
 AiRegistryDep = Annotated[AIProviderRegistry, Depends(get_ai_registry)]
 WsManagerDep = Annotated[WebSocketConnectionManager, Depends(get_ws_manager)]
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
+AdminServiceDep = Annotated[AdminService, Depends(get_admin_service)]
+AuditServiceDep = Annotated[AuditService, Depends(get_audit_service)]
 SessionServiceDep = Annotated[SessionService, Depends(get_session_service)]
 RateLimiterDep = Annotated[RateLimiterService, Depends(get_rate_limiter)]
 CurrentUserDep = Annotated[UserRecord, Depends(get_current_user)]

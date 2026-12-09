@@ -23,10 +23,13 @@ class UserRole(StrEnum):
 
 
 class Permission(StrEnum):
-    """Granular authorization permissions mapped to roles."""
+    """Granular authorization permissions mapped centrally to roles."""
 
+    # Self-service profile & own sessions
     PROFILE_READ = "profile:read"
     PROFILE_WRITE = "profile:write"
+
+    # Support operations (Stage 4+ product modules + current operational scope)
     CALLS_READ = "calls:read"
     CALLS_WRITE = "calls:write"
     CALLS_MONITOR = "calls:monitor"
@@ -38,9 +41,24 @@ class Permission(StrEnum):
     AGENTS_READ = "agents:read"
     AGENTS_MANAGE = "agents:manage"
     ANALYTICS_READ = "analytics:read"
+
+    # Administration & user lifecycle
     USERS_READ = "users:read"
+    USERS_CREATE = "users:create"
+    USERS_UPDATE = "users:update"
+    USERS_SUSPEND = "users:suspend"
+    USERS_ACTIVATE = "users:activate"
     USERS_MANAGE = "users:manage"
     ROLES_ASSIGN = "roles:assign"
+
+    # Session & audit administration
+    SESSIONS_READ = "sessions:read"
+    SESSIONS_REVOKE = "sessions:revoke"
+    AUDIT_READ = "audit:read"
+
+    # System administration
+    SYSTEM_READ = "system:read"
+    SYSTEM_CONFIGURE = "system:configure"
     SYSTEM_ADMIN = "system:admin"
 
 
@@ -64,14 +82,23 @@ _SUPERVISOR_PERMISSIONS: frozenset[Permission] = _AGENT_PERMISSIONS | frozenset(
         Permission.AGENTS_READ,
         Permission.AGENTS_MANAGE,
         Permission.ANALYTICS_READ,
+        Permission.USERS_READ,
+        Permission.SESSIONS_READ,
+        Permission.SYSTEM_READ,
     }
 )
 
 _SUPER_ADMIN_PERMISSIONS: frozenset[Permission] = _SUPERVISOR_PERMISSIONS | frozenset(
     {
-        Permission.USERS_READ,
+        Permission.USERS_CREATE,
+        Permission.USERS_UPDATE,
+        Permission.USERS_SUSPEND,
+        Permission.USERS_ACTIVATE,
         Permission.USERS_MANAGE,
         Permission.ROLES_ASSIGN,
+        Permission.SESSIONS_REVOKE,
+        Permission.AUDIT_READ,
+        Permission.SYSTEM_CONFIGURE,
         Permission.SYSTEM_ADMIN,
     }
 )
@@ -84,12 +111,20 @@ ROLE_PERMISSIONS: dict[UserRole, frozenset[Permission]] = {
 
 
 def get_permissions_for_role(role: UserRole | str) -> frozenset[Permission]:
-    """Return the permission set granted to a role."""
+    """Return the permission set granted to a role (unknown roles denied by default)."""
     try:
         resolved = role if isinstance(role, UserRole) else UserRole(role)
     except ValueError:
         return frozenset()
     return ROLE_PERMISSIONS.get(resolved, frozenset())
+
+
+def get_role_permission_matrix() -> dict[str, list[str]]:
+    """Return a sorted serializable mapping of every role to its granted permissions."""
+    return {
+        role.value: sorted(perm.value for perm in perms)
+        for role, perms in ROLE_PERMISSIONS.items()
+    }
 
 
 def generate_urlsafe_token(num_bytes: int = 32) -> str:

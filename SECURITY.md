@@ -2,11 +2,11 @@
 
 ## Supported Versions
 
-ResolveAI is currently in Phase 1 / Stage 2 (Authentication, Google OAuth & Core Security). Security updates apply to the `main` branch.
+ResolveAI is currently in Phase 1 / Stage 3 (Advanced RBAC, User Administration & Security Audit Logging). Security updates apply to the `main` branch.
 
 | Version | Supported |
 | --- | --- |
-| `main` (Phase 1 / Stage 2) | Yes |
+| `main` (Phase 1 / Stage 3) | Yes |
 
 ## Reporting a Vulnerability
 
@@ -30,7 +30,13 @@ Instead:
 - **Google Identity Services Verification**: Backend `/api/v1/auth/google` verifies Google ID tokens against Google's public certificates, checking `iss`, `aud` (`GOOGLE_CLIENT_ID`), `exp`, and `email_verified`. Unverified local accounts cannot be silently hijacked via Google linking.
 - **Single-Use Verification & Reset Links**: Email verification and password-reset tokens are generated via `secrets.token_urlsafe(32)`, stored only as SHA-256 hashes, invalidated on reissue, and consumed atomically via `find_one_and_update`. Password resets revoke all active user sessions.
 - **No OTP Flows**: Authentication relies solely on Argon2id credentials, single-use signed/hashed email links, and verified Google OAuth.
-- **Backend-Enforced RBAC**: Roles (`SUPER_ADMIN`, `SUPERVISOR`, `SUPPORT_AGENT`) are assigned strictly on the backend; public registration always creates unprivileged `SUPPORT_AGENT` accounts, and initial `SUPER_ADMIN` provisioning requires the offline CLI (`python -m app.cli.bootstrap_admin`).
+- **Backend-Enforced RBAC**: Roles (`SUPER_ADMIN`, `SUPERVISOR`, `SUPPORT_AGENT`) are assigned strictly on the backend through a centralized permission registry (`app/core/security.py`). Public registration always creates unprivileged `SUPPORT_AGENT` accounts, and initial `SUPER_ADMIN` provisioning requires the offline CLI (`python -m app.cli.bootstrap_admin`).
+- **Stage 3 Governance & Safeguards**:
+  - **Last Active `SUPER_ADMIN` Guard**: Role demotions, suspensions, and deactivations enforce atomic pre-checks and compensating safeguards to guarantee at least one active `SUPER_ADMIN` always remains.
+  - **Self-Modification & Scoped Authority**: Users cannot change their own roles or suspend themselves; `SUPERVISOR` directory and session inspection is restricted strictly to `SUPPORT_AGENT` records.
+  - **Profile Allowlists**: `PATCH /api/v1/auth/me` accepts only permitted profile fields (`full_name`) and ignores/blocks privilege attributes.
+  - **Immediate Session Revocation on State Change**: Assigning a role or suspending/deactivating an account immediately revokes all active refresh sessions for that user.
+  - **Append-Only Security Audit Logs**: Security and administrative actions persist to `security_audit_logs` with recursive secret/token redaction (`sanitize_metadata`) and `audit:read` restriction (`SUPER_ADMIN` only).
 - **Distributed Rate Limiting**: Authentication endpoints enforce fixed-window rate limits backed by MongoDB (`rate_limits` collection with TTL cleanup) so limits remain consistent across multiple backend replicas.
 - **Safe Exception Handling & Logging**: Production error responses mask stack traces and internal infrastructure details; `PyMongoError` failures return `503 SERVICE_UNAVAILABLE` without exposing connection URIs or credentials; logs never emit passwords, JWTs, cookies, or SMTP credentials.
 - **Dependency Hygiene**: Python and Node dependencies are pinned and audited in CI (`pip-audit --local` and `npm audit --audit-level=high`).

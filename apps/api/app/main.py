@@ -19,6 +19,11 @@ from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging, request_id_ctx
 from app.core.responses import ApiResponse
 from app.db.mongodb import MongoDatabaseManager
+from app.db.repositories.audit_repository import (
+    AuditRepository,
+    InMemoryAuditRepository,
+    MongoAuditRepository,
+)
 from app.db.repositories.auth_repository import (
     AuthRepository,
     InMemoryAuthRepository,
@@ -53,19 +58,25 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
 
     await db_manager.connect()
-    if (
-        not getattr(app.state, "auth_repository_override", False)
-        and db_manager.is_connected
-    ):
-        mongo_repo = MongoAuthRepository(db_manager.database)
-        app.state.auth_repository = mongo_repo
-        if db_manager.is_ready:
-            await mongo_repo.ensure_indexes()
-            logger.info("Initialized MongoAuthRepository and verified authentication indexes")
-        else:
-            logger.warning(
-                "MongoAuthRepository bound without index initialization because startup ping failed"
-            )
+    if db_manager.is_connected:
+        if not getattr(app.state, "auth_repository_override", False):
+            mongo_repo = MongoAuthRepository(db_manager.database)
+            app.state.auth_repository = mongo_repo
+            if db_manager.is_ready:
+                await mongo_repo.ensure_indexes()
+                logger.info("Initialized MongoAuthRepository and verified authentication indexes")
+            else:
+                logger.warning(
+                    "MongoAuthRepository bound without index initialization "
+                    "because startup ping failed"
+                )
+
+        if not getattr(app.state, "audit_repository_override", False):
+            mongo_audit = MongoAuditRepository(db_manager.database)
+            app.state.audit_repository = mongo_audit
+            if db_manager.is_ready:
+                await mongo_audit.ensure_indexes()
+                logger.info("Initialized MongoAuditRepository and verified audit indexes")
 
     try:
         yield
@@ -78,6 +89,7 @@ def create_app(
     settings: Settings | None = None,
     *,
     auth_repository: AuthRepository | None = None,
+    audit_repository: AuditRepository | None = None,
     email_service: EmailService | None = None,
     google_verifier: GoogleOAuthVerifier | None = None,
 ) -> FastAPI:
@@ -109,6 +121,8 @@ def create_app(
 
     app.state.auth_repository_override = auth_repository is not None
     app.state.auth_repository = auth_repository or InMemoryAuthRepository()
+    app.state.audit_repository_override = audit_repository is not None
+    app.state.audit_repository = audit_repository or InMemoryAuditRepository()
     app.state.password_service = PasswordService(resolved_settings)
     app.state.token_service = TokenService(resolved_settings)
     app.state.email_service = email_service or SMTPEmailService(resolved_settings)

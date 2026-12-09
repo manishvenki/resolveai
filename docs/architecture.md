@@ -7,7 +7,7 @@ ResolveAI is an enterprise-grade, AI-powered multilingual voice support and auto
 1. **Monorepo Separation**: Frontend (`apps/web`), backend (`apps/api`), shared TypeScript/JSON contracts (`packages/shared`), and operational documentation (`docs/`) live in one repository with clear boundaries.
 2. **Backend-Only Secrets**: JWT secrets, MongoDB URIs, SMTP credentials, and AI provider keys (`GEMINI_API_KEY`, `GROQ_API_KEY`) are strictly confined to the backend environment via Pydantic `SecretStr` fields.
 3. **Provider Independence**: Voice/LLM integrations and transactional email/OAuth verification sit behind clean abstractions so vendor changes do not leak into route handlers.
-4. **Honest Stage Boundaries**: Stage 2 activates full authentication, Google OAuth, and RBAC under `/api/v1/auth`. Stage 3 voice, translation, agent, resolution, knowledge, and analytics modules remain cleanly reserved.
+4. **Honest Stage Boundaries**: Stage 2/3 activates full authentication, Google OAuth, centralized RBAC administration, session governance, and append-only audit logging under `/api/v1/auth` and `/api/v1/admin`. Stage 4+ voice, translation, agent, resolution, knowledge, and analytics modules remain cleanly reserved.
 
 ## 2. System Topology
 
@@ -36,11 +36,21 @@ Initialized idempotently by `MongoAuthRepository.ensure_indexes()` during FastAP
 
 | Collection | Purpose | Indexes |
 | --- | --- | --- |
-| `users` | Account identity, Argon2id hash, Google `sub`, role | `uq_users_id` (unique), `uq_users_email` (unique), `uq_users_google_subject` (unique, sparse) |
-| `auth_sessions` | Hashed rotating refresh tokens & session families | `uq_sessions_id` (unique), `uq_sessions_refresh_hash` (unique), `idx_sessions_user_family`, `ttl_sessions_expires_at` (TTL) |
+| `users` | Account identity, Argon2id hash, Google `sub`, role, lifecycle status (`active`, `suspended`, `deactivated`) | `uq_users_id` (unique), `uq_users_email` (unique), `uq_users_google_subject` (unique, sparse), `idx_users_role_active_created`, `idx_users_status_created`, `idx_users_verified_created` |
+| `auth_sessions` | Hashed rotating refresh tokens & session families | `uq_sessions_id` (unique), `uq_sessions_refresh_hash` (unique), `idx_sessions_user_family`, `idx_sessions_user_revoked_expires`, `ttl_sessions_expires_at` (TTL) |
 | `email_verification_tokens` | Single-use SHA-256 hashed verification tokens | `uq_email_verif_token_hash` (unique), `idx_email_verif_user_id`, `ttl_email_verif_expires_at` (TTL) |
 | `password_reset_tokens` | Single-use SHA-256 hashed password-reset tokens | `uq_pwd_reset_token_hash` (unique), `idx_pwd_reset_user_id`, `ttl_pwd_reset_expires_at` (TTL) |
 | `rate_limits` | Multi-instance fixed-window rate-limit buckets | `uq_rate_limits_key` (unique), `ttl_rate_limits_expires_at` (TTL) |
+| `security_audit_logs` | Append-only redacted security & admin audit trail | `uq_audit_id` (unique), `idx_audit_created_at`, `idx_audit_event_created`, `idx_audit_actor_created`, `idx_audit_outcome_created` |
+
+### Stage 3 RBAC Permission Matrix
+
+| Permission | `SUPPORT_AGENT` | `SUPERVISOR` | `SUPER_ADMIN` |
+| --- | :---: | :---: | :---: |
+| `profile:read`, `profile:write`, `calls:read`, `calls:write`, `tickets:read`, `tickets:write`, `customers:read`, `knowledge:read` | Yes | Yes | Yes |
+| `calls:monitor`, `tickets:assign`, `agents:read`, `agents:manage`, `analytics:read` | — | Yes | Yes |
+| `users:read`, `sessions:read`, `system:read` | — | Yes (scoped to `SUPPORT_AGENT`) | Yes (unrestricted) |
+| `users:create`, `users:update`, `users:suspend`, `users:activate`, `users:manage`, `roles:assign`, `sessions:revoke`, `audit:read`, `system:configure`, `system:admin` | — | — | Yes |
 
 ### RBAC Model & Admin Bootstrap
 

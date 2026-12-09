@@ -86,6 +86,8 @@ export interface PlatformModuleContract {
 
 export type UserRole = "SUPER_ADMIN" | "SUPERVISOR" | "SUPPORT_AGENT";
 
+export type UserAccountStatus = "active" | "suspended" | "deactivated";
+
 export type Permission =
   | "profile:read"
   | "profile:write"
@@ -101,8 +103,17 @@ export type Permission =
   | "agents:manage"
   | "analytics:read"
   | "users:read"
+  | "users:create"
+  | "users:update"
+  | "users:suspend"
+  | "users:activate"
   | "users:manage"
   | "roles:assign"
+  | "sessions:read"
+  | "sessions:revoke"
+  | "audit:read"
+  | "system:read"
+  | "system:configure"
   | "system:admin";
 
 export interface UserPublic {
@@ -113,6 +124,9 @@ export interface UserPublic {
   permissions: Permission[];
   is_email_verified: boolean;
   is_active: boolean;
+  status: UserAccountStatus;
+  status_reason: string | null;
+  suspended_at: string | null;
   has_google_linked: boolean;
   created_at: string;
   updated_at: string;
@@ -143,4 +157,63 @@ export interface SessionSummary {
   created_at: string;
   last_used_at: string;
   expires_at: string;
+  is_revoked: boolean;
+  revoked_reason: string | null;
+}
+
+export interface PaginatedUsersPayload {
+  items: UserPublic[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface AdminUserDetailPayload {
+  user: UserPublic;
+  active_session_count: number;
+  sessions: SessionSummary[];
+}
+
+export type AuditOutcome = "success" | "failure" | "denied";
+
+export interface AuditEventPublic {
+  id: string;
+  event_type: string;
+  actor_user_id: string | null;
+  actor_role: string | null;
+  target_user_id: string | null;
+  outcome: AuditOutcome;
+  request_id: string;
+  ip_address: string | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface PaginatedAuditLogsPayload {
+  items: AuditEventPublic[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface AdminOverviewPayload {
+  total_users: number;
+  active_users: number;
+  suspended_users: number;
+  deactivated_users: number;
+  verified_users: number;
+  unverified_users: number;
+  users_by_role: Record<string, number>;
+  recent_security_events: AuditEventPublic[];
+  recent_admin_activity: AuditEventPublic[];
+}
+
+export interface SystemRbacPayload {
+  api_version: string;
+  environment: string;
+  roles: string[];
+  permissions: string[];
+  role_permission_matrix: Record<string, string[]>;
 }

@@ -18,6 +18,9 @@ const SAMPLE_AGENT = {
   permissions: ["profile:read", "profile:write", "calls:read"],
   is_email_verified: true,
   is_active: true,
+  status: "active",
+  status_reason: null,
+  suspended_at: null,
   has_google_linked: false,
   created_at: "2026-12-09T00:00:00Z",
   updated_at: "2026-12-09T00:00:00Z",
@@ -30,7 +33,7 @@ const SAMPLE_ADMIN = {
   full_name: "Primary Admin",
   email: "admin@resolveai.test",
   role: "SUPER_ADMIN",
-  permissions: ["users:read", "roles:assign", "profile:read"],
+  permissions: ["users:read", "users:create", "users:update", "users:suspend", "users:activate", "roles:assign", "sessions:read", "sessions:revoke", "audit:read", "system:read", "profile:read", "profile:write"],
 };
 
 function apiOk(data: unknown) {
@@ -260,8 +263,14 @@ describe("ResolveAI Frontend Authentication Flows", () => {
           modules: [],
         });
       }
-      if (url.endsWith("/auth/admin/users")) {
-        return apiOk([SAMPLE_ADMIN, SAMPLE_AGENT]);
+      if (url.includes("/admin/users")) {
+        return apiOk({
+          items: [SAMPLE_ADMIN, SAMPLE_AGENT],
+          total: 2,
+          page: 1,
+          page_size: 15,
+          total_pages: 1,
+        });
       }
       return apiOk({});
     });

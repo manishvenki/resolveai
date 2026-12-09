@@ -7,6 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request, Response, status
 
 from app.api.dependencies import (
+    AdminServiceDep,
     AuthServiceDep,
     CurrentUserDep,
     RateLimiterDep,
@@ -52,7 +53,7 @@ def _client_metadata(request: Request, rate_limiter: RateLimiterDep) -> tuple[st
 async def auth_boundary_status(
     settings: SettingsDep,
 ) -> ApiResponse[dict[str, object]]:
-    """Report active Stage 2 authentication capabilities."""
+    """Report active Stage 2/3 authentication and RBAC capabilities."""
     return ok(
         {
             "module": {
@@ -60,7 +61,9 @@ async def auth_boundary_status(
                 "name": "Authentication & Access",
                 "route_prefix": f"{settings.api_v1_prefix}/auth",
                 "readiness": "active",
-                "description": "Argon2id credentials, Google OAuth, JWTs, and RBAC enforcement.",
+                "description": (
+                    "Argon2id credentials, Google OAuth, JWTs, audit logging, and RBAC."
+                ),
             },
             "status": "active",
             "google_oauth_configured": bool(settings.google_client_id),
@@ -88,7 +91,8 @@ async def register(
         identifier=payload.email,
         max_requests=settings.rate_limit_sensitive_max_requests,
     )
-    result = await auth_service.register(payload)
+    _, ip_address = _client_metadata(request, rate_limiter)
+    result = await auth_service.register(payload, ip_address=ip_address)
     return ok(result, version=settings.app_version)
 
 
@@ -109,7 +113,8 @@ async def verify_email(
         request=request,
         max_requests=settings.rate_limit_sensitive_max_requests,
     )
-    message = await auth_service.verify_email(payload)
+    _, ip_address = _client_metadata(request, rate_limiter)
+    message = await auth_service.verify_email(payload, ip_address=ip_address)
     return ok(ActionMessagePayload(message=message), version=settings.app_version)
 
 
@@ -238,10 +243,12 @@ async def logout(
     settings: SettingsDep,
     auth_service: AuthServiceDep,
     session_service: SessionServiceDep,
+    rate_limiter: RateLimiterDep,
 ) -> ApiResponse[ActionMessagePayload]:
     validate_csrf_for_cookie_request(request, settings)
     raw_refresh = request.cookies.get(settings.auth_cookie_name)
-    await auth_service.logout(raw_refresh)
+    _, ip_address = _client_metadata(request, rate_limiter)
+    await auth_service.logout(raw_refresh, ip_address=ip_address)
     session_service.clear_auth_cookies(response)
     return ok(
         ActionMessagePayload(message="Signed out successfully."),
@@ -261,10 +268,14 @@ async def logout_all(
     settings: SettingsDep,
     auth_service: AuthServiceDep,
     session_service: SessionServiceDep,
+    rate_limiter: RateLimiterDep,
 ) -> ApiResponse[ActionMessagePayload]:
     if request.cookies.get(settings.auth_cookie_name):
         validate_csrf_for_cookie_request(request, settings)
-    revoked_count = await auth_service.logout_all(current_user.id)
+    _, ip_address = _client_metadata(request, rate_limiter)
+    revoked_count = await auth_service.logout_all(
+        current_user.id, actor_role=current_user.role.value, ip_address=ip_address
+    )
     session_service.clear_auth_cookies(response)
     return ok(
         ActionMessagePayload(message=f"Revoked {revoked_count} active session(s)."),
@@ -290,7 +301,8 @@ async def forgot_password(
         identifier=payload.email,
         max_requests=settings.rate_limit_sensitive_max_requests,
     )
-    message = await auth_service.forgot_password(payload)
+    _, ip_address = _client_metadata(request, rate_limiter)
+    message = await auth_service.forgot_password(payload, ip_address=ip_address)
     return ok(ActionMessagePayload(message=message), version=settings.app_version)
 
 
@@ -313,7 +325,8 @@ async def reset_password(
         request=request,
         max_requests=settings.rate_limit_sensitive_max_requests,
     )
-    message = await auth_service.reset_password(payload)
+    _, ip_address = _client_metadata(request, rate_limiter)
+    message = await auth_service.reset_password(payload, ip_address=ip_address)
     session_service.clear_auth_cookies(response)
     return ok(ActionMessagePayload(message=message), version=settings.app_version)
 
@@ -336,12 +349,17 @@ async def get_me(
     summary="Update editable profile fields for the authenticated user",
 )
 async def update_me(
+    request: Request,
     payload: UpdateProfileRequest,
     current_user: CurrentUserDep,
     settings: SettingsDep,
     auth_service: AuthServiceDep,
+    rate_limiter: RateLimiterDep,
 ) -> ApiResponse[UserPublic]:
-    updated = await auth_service.update_profile(user_id=current_user.id, payload=payload)
+    _, ip_address = _client_metadata(request, rate_limiter)
+    updated = await auth_service.update_profile(
+        user_id=current_user.id, payload=payload, ip_address=ip_address
+    )
     return ok(updated, version=settings.app_version)
 
 
@@ -359,10 +377,30 @@ async def list_sessions(
     return ok(sessions, version=settings.app_version)
 
 
+@router.post(
+    "/sessions/{session_id}/revoke",
+    response_model=ApiResponse[ActionMessagePayload],
+    summary="Revoke an individual active session owned by the authenticated user",
+)
+async def revoke_own_session(
+    request: Request,
+    session_id: str,
+    current_user: CurrentUserDep,
+    settings: SettingsDep,
+    auth_service: AuthServiceDep,
+    rate_limiter: RateLimiterDep,
+) -> ApiResponse[ActionMessagePayload]:
+    _, ip_address = _client_metadata(request, rate_limiter)
+    message = await auth_service.revoke_own_session(
+        user=current_user, session_id=session_id, ip_address=ip_address
+    )
+    return ok(ActionMessagePayload(message=message), version=settings.app_version)
+
+
 @router.get(
     "/admin/users",
     response_model=ApiResponse[list[UserPublic]],
-    summary="List all platform users (SUPER_ADMIN only)",
+    summary="List platform users (legacy Stage 2 route, SUPER_ADMIN only)",
 )
 async def admin_list_users(
     _admin: Annotated[UserRecord, Depends(require_roles(UserRole.SUPER_ADMIN))],
@@ -376,14 +414,22 @@ async def admin_list_users(
 @router.patch(
     "/admin/users/{user_id}/role",
     response_model=ApiResponse[UserPublic],
-    summary="Assign a platform role to a user (SUPER_ADMIN only)",
+    summary="Assign a platform role to a user (legacy Stage 2 route, SUPER_ADMIN only)",
 )
 async def admin_assign_role(
+    request: Request,
     user_id: str,
     payload: UpdateUserRoleRequest,
-    _admin: Annotated[UserRecord, Depends(require_roles(UserRole.SUPER_ADMIN))],
+    admin: Annotated[UserRecord, Depends(require_roles(UserRole.SUPER_ADMIN))],
     settings: SettingsDep,
-    auth_service: AuthServiceDep,
+    admin_service: AdminServiceDep,
+    rate_limiter: RateLimiterDep,
 ) -> ApiResponse[UserPublic]:
-    updated = await auth_service.admin_update_user_role(user_id=user_id, role=payload.role)
+    _, ip_address = _client_metadata(request, rate_limiter)
+    updated = await admin_service.update_user_role(
+        actor=admin,
+        target_user_id=user_id,
+        new_role=payload.role,
+        ip_address=ip_address,
+    )
     return ok(updated, version=settings.app_version)

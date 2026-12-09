@@ -5,7 +5,9 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from app.db.repositories.audit_repository import MongoAuditRepository
 from app.db.repositories.auth_repository import MongoAuthRepository
+from app.models.audit import AuditEventRecord
 from app.models.user import AuthSessionRecord, SecurityTokenRecord
 
 
@@ -63,12 +65,16 @@ async def test_mongo_repository_creates_expected_unique_and_ttl_indexes() -> Non
     assert users_idx["uq_users_email"]["unique"] is True
     assert users_idx["uq_users_google_subject"]["unique"] is True
     assert users_idx["uq_users_google_subject"]["sparse"] is True
+    assert "idx_users_role_active_created" in users_idx
+    assert "idx_users_status_created" in users_idx
+    assert "idx_users_verified_created" in users_idx
 
     sessions_idx = {
         idx.document["name"]: idx.document for idx in fake_db["auth_sessions"].indexes_created
     }
     assert sessions_idx["uq_sessions_refresh_hash"]["unique"] is True
     assert sessions_idx["ttl_sessions_expires_at"]["expireAfterSeconds"] == 0
+    assert "idx_sessions_user_revoked_expires" in sessions_idx
 
     verif_idx = {
         idx.document["name"]: idx.document
@@ -139,3 +145,32 @@ async def test_mongo_repository_atomic_token_consumption_and_reuse_revocation() 
 
     # Unused import check guard
     _ = SecurityTokenRecord
+
+
+async def test_mongo_audit_repository_creates_expected_indexes_and_appends() -> None:
+    fake_db = _FakeAsyncDatabase()
+    audit_repo = MongoAuditRepository(fake_db)  # type: ignore[arg-type]
+
+    await audit_repo.ensure_indexes()
+
+    audit_idx = {
+        idx.document["name"]: idx.document
+        for idx in fake_db["security_audit_logs"].indexes_created
+    }
+    assert audit_idx["uq_audit_id"]["unique"] is True
+    assert "idx_audit_created_at" in audit_idx
+    assert "idx_audit_event_created" in audit_idx
+    assert "idx_audit_actor_created" in audit_idx
+    assert "idx_audit_outcome_created" in audit_idx
+
+    record = AuditEventRecord(
+        id="evt-1",
+        event_type="LOGIN",
+        actor_user_id="user-1",
+        actor_role="SUPPORT_AGENT",
+        outcome="success",
+        request_id="req-123",
+    )
+    await audit_repo.append_event(record)
+    assert len(fake_db["security_audit_logs"].docs) == 1
+    assert fake_db["security_audit_logs"].docs[0]["id"] == "evt-1"

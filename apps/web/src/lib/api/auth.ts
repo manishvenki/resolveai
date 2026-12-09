@@ -147,6 +147,13 @@ export async function fetchActiveSessions(): Promise<SessionSummary[]> {
   return res.data!;
 }
 
+export async function revokeOwnSession(sessionId: string): Promise<ActionMessagePayload> {
+  const res = await apiRequest<ActionMessagePayload>(`/auth/sessions/${sessionId}/revoke`, {
+    method: "POST",
+  });
+  return res.data!;
+}
+
 export async function adminFetchUsers(): Promise<UserPublic[]> {
   const res = await apiRequest<UserPublic[]>("/auth/admin/users");
   return res.data!;

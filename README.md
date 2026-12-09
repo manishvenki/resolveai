@@ -193,7 +193,8 @@ npm audit --audit-level=high
 
 - **Phase 1 / Stage 1 (Complete)**: Monorepo foundation, enterprise design system, FastAPI `/api/v1`, PyMongo Async lifecycle, AI provider contracts, Docker/CI/PaaS setup.
 - **Phase 1 / Stage 2 (Complete)**: Argon2id registration/login, single-use email verification & password-reset links, Google OAuth verification, rotating HttpOnly refresh sessions with reuse detection, CSRF protection, distributed rate limiting, RBAC, and auth UI.
-- **Stage 3 (Next)**: Real-time WebSocket voice streaming, Groq Whisper STT, Gemini reasoning pipeline, Piper TTS synthesis, customer/ticket/knowledge workflows, and operational analytics.
+- **Phase 1 / Stage 3 (Complete)**: Centralized RBAC permission matrix (`SUPER_ADMIN`, `SUPERVISOR`, `SUPPORT_AGENT`), admin user directory with server-side pagination/filtering, user lifecycle controls (`active`, `suspended`, `deactivated`), last-active-`SUPER_ADMIN` safeguards, session administration, persistent `security_audit_logs`, and real MongoDB `$facet` overview aggregations.
+- **Stage 4 (Next)**: Real-time WebSocket voice streaming, Groq Whisper STT, Gemini reasoning pipeline, Piper TTS synthesis, customer/ticket/knowledge workflows, and operational analytics.
 
 ---
 

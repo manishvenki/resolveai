@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MotionConfig } from "framer-motion";
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { AppShell } from "@/components/layout/AppShell";
+import { AuditLogsPage } from "@/features/admin/AuditLogsPage";
 import { UserManagementPage } from "@/features/admin/UserManagementPage";
 import { ModuleBoundaryPage } from "@/features/architecture/ModuleBoundaryPage";
 import { AuthProvider } from "@/features/auth/AuthContext";
@@ -73,8 +74,16 @@ export function AppRoutes() {
         <Route
           path="/admin/users"
           element={
-            <ProtectedRoute allowedRoles={["SUPER_ADMIN"]}>
+            <ProtectedRoute allowedPermissions={["users:read"]}>
               <UserManagementPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/audit-logs"
+          element={
+            <ProtectedRoute allowedPermissions={["audit:read"]}>
+              <AuditLogsPage />
             </ProtectedRoute>
           }
         />

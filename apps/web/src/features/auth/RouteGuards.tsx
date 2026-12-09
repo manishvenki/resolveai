@@ -1,4 +1,4 @@
-import type { UserRole } from "@resolveai/shared";
+import type { Permission, UserRole } from "@resolveai/shared";
 import type { ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { LoadingState } from "@/components/ui";
@@ -24,11 +24,13 @@ export function AuthSessionGate({ children }: { children: ReactNode }) {
 export function ProtectedRoute({
   children,
   allowedRoles,
+  allowedPermissions,
 }: {
   children: ReactNode;
   allowedRoles?: UserRole[];
+  allowedPermissions?: Permission[];
 }) {
-  const { status, user } = useAuth();
+  const { status, user, hasPermission } = useAuth();
   const location = useLocation();
 
   if (status === "loading") {
@@ -50,6 +52,20 @@ export function ProtectedRoute({
 
   if (allowedRoles && allowedRoles.length > 0 && !allowedRoles.includes(user.role)) {
     return <Navigate to="/unauthorized" state={{ requiredRoles: allowedRoles }} replace />;
+  }
+
+  if (
+    allowedPermissions &&
+    allowedPermissions.length > 0 &&
+    !allowedPermissions.some((permission) => hasPermission(permission))
+  ) {
+    return (
+      <Navigate
+        to="/unauthorized"
+        state={{ requiredPermissions: allowedPermissions }}
+        replace
+      />
+    );
   }
 
   return <>{children}</>;

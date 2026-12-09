@@ -4,9 +4,12 @@ import {
   ArrowUpRight,
   Cpu,
   Database,
+  FileSearch,
+  KeyRound,
   RefreshCw,
   Server,
   Shield,
+  Users,
   Workflow,
 } from "lucide-react";
 import { useState } from "react";
@@ -21,12 +24,15 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  EmptyState,
   ErrorState,
   LoadingState,
   Modal,
   Table,
   type TableColumn,
 } from "@/components/ui";
+import { useAuth } from "@/features/auth/AuthContext";
+import { fetchAdminOverview, fetchSystemRbacMatrix } from "@/lib/api/admin";
 import { fetchHealthStatus, fetchSystemModules } from "@/lib/api/system";
 
 function statusToBadge(status: HealthState | string): BadgeVariant {
@@ -43,8 +49,14 @@ function statusToBadge(status: HealthState | string): BadgeVariant {
 }
 
 export function OverviewPage() {
+  const { hasPermission } = useAuth();
   const [selectedModule, setSelectedModule] =
     useState<PlatformModuleContract | null>(null);
+  const [rbacModalOpen, setRbacModalOpen] = useState(false);
+
+  const canViewOverview =
+    hasPermission("users:read") || hasPermission("audit:read");
+  const canViewSystemRbac = hasPermission("system:read");
 
   const healthQuery = useQuery({
     queryKey: ["system-health"],
@@ -55,6 +67,20 @@ export function OverviewPage() {
   const modulesQuery = useQuery({
     queryKey: ["system-modules"],
     queryFn: fetchSystemModules,
+    retry: 1,
+  });
+
+  const adminOverviewQuery = useQuery({
+    queryKey: ["admin-overview"],
+    queryFn: fetchAdminOverview,
+    enabled: canViewOverview,
+    retry: 1,
+  });
+
+  const rbacMatrixQuery = useQuery({
+    queryKey: ["system-rbac-matrix"],
+    queryFn: fetchSystemRbacMatrix,
+    enabled: canViewSystemRbac && rbacModalOpen,
     retry: 1,
   });
 
@@ -133,7 +159,7 @@ export function OverviewPage() {
           <div className="space-y-2.5 max-w-2xl">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="accent" dot>
-                Phase 1 / Stage 1 — Foundation
+                Phase 1 / Stage 3 — RBAC &amp; Administration
               </Badge>
               <Badge variant="neutral" className="font-mono">
                 API v1 Ready
@@ -155,14 +181,31 @@ export function OverviewPage() {
               variant="secondary"
               size="md"
               leftIcon={<RefreshCw className="h-4 w-4" />}
-              isLoading={healthQuery.isFetching || modulesQuery.isFetching}
+              isLoading={
+                healthQuery.isFetching ||
+                modulesQuery.isFetching ||
+                adminOverviewQuery.isFetching
+              }
               onClick={() => {
                 void healthQuery.refetch();
                 void modulesQuery.refetch();
+                if (canViewOverview) {
+                  void adminOverviewQuery.refetch();
+                }
               }}
             >
               Refresh Status
             </Button>
+            {canViewSystemRbac && (
+              <Button
+                variant="secondary"
+                size="md"
+                leftIcon={<KeyRound className="h-4 w-4" />}
+                onClick={() => setRbacModalOpen(true)}
+              >
+                RBAC Matrix
+              </Button>
+            )}
             <Link to="/design-system">
               <Button
                 variant="primary"
@@ -366,6 +409,273 @@ export function OverviewPage() {
           />
         )}
       </section>
+
+      {/* Administrative Organization Overview (SUPER_ADMIN / SUPERVISOR) */}
+      {canViewOverview && (
+        <section className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-semibold text-white">
+                Organization Access &amp; Security Overview
+              </h2>
+              <p className="text-xs text-[#8D96A6]">
+                Real-time MongoDB aggregations across user lifecycle states, RBAC roles,
+                and recorded security events.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {hasPermission("users:read") && (
+                <Link to="/admin/users">
+                  <Button variant="secondary" size="sm" leftIcon={<Users className="h-3.5 w-3.5" />}>
+                    Manage Users
+                  </Button>
+                </Link>
+              )}
+              {hasPermission("audit:read") && (
+                <Link to="/admin/audit-logs">
+                  <Button variant="secondary" size="sm" leftIcon={<FileSearch className="h-3.5 w-3.5" />}>
+                    View Audit Trail
+                  </Button>
+                </Link>
+              )}
+            </div>
+          </div>
+
+          {adminOverviewQuery.isLoading ? (
+            <LoadingState
+              title="Loading organization aggregations"
+              description="Querying user statistics and recent audit trails..."
+            />
+          ) : adminOverviewQuery.isError ? (
+            <ErrorState
+              title="Failed to load administrative overview"
+              message={
+                adminOverviewQuery.error instanceof Error
+                  ? adminOverviewQuery.error.message
+                  : "Could not retrieve organization overview metrics."
+              }
+              onRetry={() => void adminOverviewQuery.refetch()}
+            />
+          ) : adminOverviewQuery.data ? (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-xs uppercase tracking-wider text-[#8D96A6]">
+                      Total Registered Users
+                    </CardTitle>
+                    <p className="text-3xl font-semibold text-white">
+                      {adminOverviewQuery.data.total_users}
+                    </p>
+                  </CardHeader>
+                  <CardContent className="text-xs text-[#9AA2B1] flex justify-between">
+                    <span>Verified: {adminOverviewQuery.data.verified_users}</span>
+                    <span>Unverified: {adminOverviewQuery.data.unverified_users}</span>
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-xs uppercase tracking-wider text-[#8D96A6]">
+                      Active Accounts
+                    </CardTitle>
+                    <p className="text-3xl font-semibold text-[#6EE7B7]">
+                      {adminOverviewQuery.data.active_users}
+                    </p>
+                  </CardHeader>
+                  <CardContent className="text-xs text-[#9AA2B1]">
+                    Permitted for authenticated API access
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-xs uppercase tracking-wider text-[#8D96A6]">
+                      Suspended / Deactivated
+                    </CardTitle>
+                    <p className="text-3xl font-semibold text-[#FCD34D]">
+                      {adminOverviewQuery.data.suspended_users +
+                        adminOverviewQuery.data.deactivated_users}
+                    </p>
+                  </CardHeader>
+                  <CardContent className="text-xs text-[#9AA2B1] flex justify-between">
+                    <span>Suspended: {adminOverviewQuery.data.suspended_users}</span>
+                    <span>Deactivated: {adminOverviewQuery.data.deactivated_users}</span>
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-xs uppercase tracking-wider text-[#8D96A6]">
+                      Users by Role
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-1.5 text-xs">
+                    {Object.entries(adminOverviewQuery.data.users_by_role).map(
+                      ([roleKey, count]) => (
+                        <div key={roleKey} className="flex items-center justify-between">
+                          <span className="font-mono text-[#B8C0CE]">{roleKey}</span>
+                          <Badge variant="neutral" className="font-mono">
+                            {count}
+                          </Badge>
+                        </div>
+                      ),
+                    )}
+                  </CardContent>
+                </Card>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-sm">Recent Security Events</CardTitle>
+                    <CardDescription>
+                      Latest recorded authentication &amp; token security actions.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    {adminOverviewQuery.data.recent_security_events.length === 0 ? (
+                      <EmptyState
+                        title="No security events yet"
+                        description="Events are recorded automatically as users authenticate or rotate sessions."
+                      />
+                    ) : (
+                      <div className="space-y-2.5">
+                        {adminOverviewQuery.data.recent_security_events.map((evt) => (
+                          <div
+                            key={evt.id}
+                            className="flex items-center justify-between gap-3 rounded-lg border border-[#222630] bg-[#0F1115] px-3 py-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-mono text-[#F5F7FA] truncate">
+                                {evt.event_type}
+                              </p>
+                              <p className="text-[11px] text-[#7D8594]">
+                                {new Date(evt.created_at).toLocaleString()}
+                              </p>
+                            </div>
+                            <Badge
+                              variant={
+                                evt.outcome === "success"
+                                  ? "success"
+                                  : evt.outcome === "denied"
+                                    ? "danger"
+                                    : "warning"
+                              }
+                            >
+                              {evt.outcome}
+                            </Badge>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-sm">Recent Administrative Activity</CardTitle>
+                    <CardDescription>
+                      Role updates, lifecycle changes, and session revocations.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    {adminOverviewQuery.data.recent_admin_activity.length === 0 ? (
+                      <EmptyState
+                        title="No administrative actions recorded"
+                        description="Role updates, suspensions, and session revocations appear here."
+                      />
+                    ) : (
+                      <div className="space-y-2.5">
+                        {adminOverviewQuery.data.recent_admin_activity.map((evt) => (
+                          <div
+                            key={evt.id}
+                            className="flex items-center justify-between gap-3 rounded-lg border border-[#222630] bg-[#0F1115] px-3 py-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-mono text-[#F5F7FA] truncate">
+                                {evt.event_type}
+                              </p>
+                              <p className="text-[11px] text-[#7D8594] truncate">
+                                {evt.actor_role ?? "SYSTEM"} ·{" "}
+                                {new Date(evt.created_at).toLocaleString()}
+                              </p>
+                            </div>
+                            <Badge
+                              variant={
+                                evt.outcome === "success"
+                                  ? "success"
+                                  : evt.outcome === "denied"
+                                    ? "danger"
+                                    : "warning"
+                              }
+                            >
+                              {evt.outcome}
+                            </Badge>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              </div>
+            </div>
+          ) : null}
+        </section>
+      )}
+
+      <Modal
+        open={rbacModalOpen}
+        onClose={() => setRbacModalOpen(false)}
+        title="Backend RBAC Permission Matrix"
+        description="Authoritative role-to-permission assignments enforced by the FastAPI security layer."
+        footer={
+          <Button variant="secondary" size="sm" onClick={() => setRbacModalOpen(false)}>
+            Close
+          </Button>
+        }
+      >
+        {rbacMatrixQuery.isLoading ? (
+          <LoadingState title="Loading RBAC matrix" />
+        ) : rbacMatrixQuery.isError ? (
+          <ErrorState
+            title="Could not load RBAC matrix"
+            message={
+              rbacMatrixQuery.error instanceof Error
+                ? rbacMatrixQuery.error.message
+                : "Permission denied or API unavailable."
+            }
+            onRetry={() => void rbacMatrixQuery.refetch()}
+          />
+        ) : rbacMatrixQuery.data ? (
+          <div className="space-y-4 max-h-[60vh] overflow-y-auto pr-1">
+            {Object.entries(rbacMatrixQuery.data.role_permission_matrix).map(
+              ([roleName, perms]) => (
+                <div
+                  key={roleName}
+                  className="rounded-xl border border-[#232730] bg-[#0F1115] p-3 space-y-2"
+                >
+                  <div className="flex items-center justify-between">
+                    <Badge variant="accent" className="font-mono">
+                      {roleName}
+                    </Badge>
+                    <span className="text-[11px] text-[#8D96A6]">
+                      {perms.length} permissions
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {perms.map((p) => (
+                      <Badge key={p} variant="neutral" className="font-mono text-[10px]">
+                        {p}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+              ),
+            )}
+          </div>
+        ) : null}
+      </Modal>
 
       <Modal
         open={selectedModule !== null}

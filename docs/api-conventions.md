@@ -79,6 +79,24 @@ Every HTTP response uses the `ApiResponse<T>` JSON envelope:
 - `SERVICE_UNAVAILABLE` (503): Required downstream dependency unreachable.
 - `INTERNAL_ERROR` (500): Unhandled server exception (details masked when `DEBUG=false`).
 
+## Administration & Governance Endpoints (`/api/v1/admin` & Self Sessions)
+
+| Method | Path | Required Permission | Description |
+| --- | --- | --- | --- |
+| `POST` | `/api/v1/auth/sessions/{session_id}/revoke` | Authenticated (own session) | Revoke an individual active refresh session belonging to caller |
+| `GET` | `/api/v1/admin/overview` | `users:read` | MongoDB `$facet` user counts, role distribution, and recent events |
+| `GET` | `/api/v1/admin/users` | `users:read` | Server-side paginated/filtered user directory (`SUPERVISOR` scoped to `SUPPORT_AGENT`) |
+| `POST` | `/api/v1/admin/users` | `users:create` | Create verified/unverified user account directly (`SUPER_ADMIN`) |
+| `GET` | `/api/v1/admin/users/{user_id}` | `users:read` + `sessions:read` | Inspect user metadata & sanitized session history (scoped for `SUPERVISOR`) |
+| `PATCH` | `/api/v1/admin/users/{user_id}` | `users:update` | Update allowed administrative user fields (`full_name`) |
+| `PATCH` | `/api/v1/admin/users/{user_id}/role` | `roles:assign` | Assign role (blocks self-edit & final `SUPER_ADMIN` demotion; revokes sessions) |
+| `PATCH` | `/api/v1/admin/users/{user_id}/status` | `users:suspend` or `users:activate` | Transition account lifecycle (`active`, `suspended`, `deactivated`) with audit reason |
+| `GET` | `/api/v1/admin/users/{user_id}/sessions` | `sessions:read` | Inspect active/revoked refresh session metadata |
+| `POST` | `/api/v1/admin/users/{user_id}/sessions/{session_id}/revoke` | `sessions:revoke` | Revoke selected user session immediately |
+| `POST` | `/api/v1/admin/users/{user_id}/sessions/revoke-all` | `sessions:revoke` | Revoke all active sessions for target user |
+| `GET` | `/api/v1/admin/audit-logs` | `audit:read` | Query paginated security audit trail with event/outcome/actor/date filters |
+| `GET` | `/api/v1/admin/system` | `system:read` | Inspect authoritative backend RBAC permission matrix |
+
 ## Correlation Headers
 
 Clients may supply `X-Request-ID`. If omitted, the API generates a UUIDv4 and returns it in both the `X-Request-ID` response header and `meta.request_id`.
