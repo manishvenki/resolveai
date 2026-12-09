@@ -55,6 +55,7 @@ class MongoDatabaseManager(DatabaseClient):
         uri = self._settings.mongodb_uri.get_secret_value()
         self._client = AsyncMongoClient(
             uri,
+            tz_aware=True,
             connectTimeoutMS=self._settings.mongodb_connect_timeout_ms,
             serverSelectionTimeoutMS=self._settings.mongodb_server_selection_timeout_ms,
         )

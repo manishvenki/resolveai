@@ -96,14 +96,18 @@ export function ModuleBoundaryPage() {
               </div>
               <Badge
                 variant={
-                  boundaryQuery.data.module.readiness === "planned_stage_2"
-                    ? "accent"
-                    : "info"
+                  boundaryQuery.data.module.readiness === "active"
+                    ? "success"
+                    : boundaryQuery.data.module.readiness === "planned_stage_2"
+                      ? "accent"
+                      : "info"
                 }
               >
-                {boundaryQuery.data.module.readiness === "planned_stage_2"
-                  ? "Scheduled for Stage 2"
-                  : "Scheduled for Stage 3"}
+                {boundaryQuery.data.module.readiness === "active"
+                  ? "Active (Stage 2)"
+                  : boundaryQuery.data.module.readiness === "planned_stage_2"
+                    ? "Scheduled for Stage 2"
+                    : "Scheduled for Stage 3"}
               </Badge>
             </div>
           </CardHeader>

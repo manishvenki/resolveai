@@ -8,7 +8,7 @@ from app.db.mongodb import MongoDatabaseManager
 
 
 async def test_unconfigured_mongodb_reports_unconfigured() -> None:
-    manager = MongoDatabaseManager(Settings(mongodb_uri=None))
+    manager = MongoDatabaseManager(Settings(_env_file=None, auth_enabled=False, mongodb_uri=None))
     await manager.connect()
     health = await manager.health_check()
 
@@ -20,7 +20,12 @@ async def test_unconfigured_mongodb_reports_unconfigured() -> None:
 
 async def test_required_mongodb_raises_when_missing() -> None:
     manager = MongoDatabaseManager(
-        Settings(mongodb_uri=None, mongodb_required_on_startup=True)
+        Settings(
+            _env_file=None,
+            auth_enabled=False,
+            mongodb_uri=None,
+            mongodb_required_on_startup=True,
+        )
     )
     with pytest.raises(RuntimeError, match="MONGODB_URI is required"):
         await manager.connect()

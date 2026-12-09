@@ -2,15 +2,15 @@
 
 **Intelligent Voice Support & Autonomous Issue Resolution**
 
-ResolveAI is an enterprise-oriented, AI-powered multilingual voice support and autonomous issue resolution platform. This repository contains the Phase 1 / Stage 1 engineering foundation: monorepo structure, design system, versioned FastAPI architecture, PyMongo Async database lifecycle, provider-independent AI service contracts, security baselines, Docker/PaaS deployment targets, and CI automation.
+ResolveAI is an enterprise-oriented, AI-powered multilingual voice support and autonomous issue resolution platform. This repository implements **Phase 1 / Stage 1** (monorepo foundation & design system) and **Phase 1 / Stage 2** (complete authentication, Google Identity Services OAuth, email verification & password-reset links, rotating refresh sessions, and RBAC).
 
 ---
 
 ## Core Objectives
 
-- Deliver real-time multilingual voice support across speech-to-text, reasoning, and neural text-to-speech pipelines.
-- Orchestrate autonomous issue resolution with deterministic guardrails, auditability, and human handoff workflows.
-- Maintain strict separation between UI presentation, REST/WebSocket transport, domain modules, database persistence, and AI provider adapters.
+- Provide hardened, database-backed authentication (Argon2id, short-lived JWTs, HttpOnly rotating refresh cookies, Google OAuth, and RBAC) before activating real-time voice pipelines.
+- Deliver real-time multilingual voice support across speech-to-text, reasoning, and neural text-to-speech pipelines in subsequent stages.
+- Maintain strict separation between UI presentation, REST/WebSocket transport, domain modules, database persistence, and external provider adapters.
 
 ---
 
@@ -18,26 +18,20 @@ ResolveAI is an enterprise-oriented, AI-powered multilingual voice support and a
 
 ### Frontend (`apps/web`)
 - **React 19** + **TypeScript** (strict mode)
-- **Vite 6** + **Tailwind CSS v4**
-- **React Router v7** for client-side routing
-- **TanStack Query v5** for server state management
-- **Framer Motion** for accessible UI transitions
-- **Lucide Icons**
+- **Vite** + **Tailwind CSS v4**
+- **React Router v7** with `ProtectedRoute`, `PublicOnlyRoute`, and role-aware routing
+- **TanStack Query v5** + in-memory Bearer token + automatic silent refresh on `401`
+- **Google Identity Services** (`VITE_GOOGLE_CLIENT_ID` only, zero client secrets in browser)
+- **Vitest** + **React Testing Library**
 
 ### Backend (`apps/api`)
 - **Python 3.13** + **FastAPI** + **Pydantic v2** (`pydantic-settings`)
-- **WebSocket-ready** transport (`WebSocketConnectionManager` & `/api/v1/ws/session`)
-- **Structured JSON Logging** with `X-Request-ID` correlation
-- **Standardized API Envelopes** & global exception handling under `/api/v1`
-
-### Database
+- **Argon2id** (`argon2-cffi`) password hashing
+- **PyJWT** short-lived access tokens & rotating refresh JWTs with family reuse detection
+- **Google Auth** (`google-auth`) ID token signature/issuer/audience verification
+- **Async SMTP** (`aiosmtplib`) transactional verification & password-reset link delivery
 - **MongoDB Atlas** via **native PyMongo Async (`pymongo.AsyncMongoClient`)**
-  > Motor was officially deprecated in May 2025 in favor of PyMongo's native `AsyncMongoClient`. ResolveAI uses `pymongo.AsyncMongoClient` behind an abstract `DatabaseClient` contract in [`apps/api/app/db/base.py`](apps/api/app/db/base.py).
-
-### AI Provider Interfaces (Stage 1 Contracts — Stage 2 Execution)
-- **LLM (`LLMProvider`)**: Gemini API adapter boundary
-- **STT (`STTProvider`)**: Groq API / Whisper transcription adapter boundary
-- **TTS (`TTSProvider`)**: Piper TTS local synthesis adapter boundary
+- **WebSocket-ready** transport (`WebSocketConnectionManager` & `/api/v1/ws/session`)
 
 ### Infrastructure & Deployment
 - **Docker & Docker Compose** (non-root containers, healthchecks)
@@ -52,20 +46,20 @@ ResolveAI is an enterprise-oriented, AI-powered multilingual voice support and a
 ```text
 resolveai/
 ├── apps/
-│   ├── web/                  # React 19 + TypeScript + Tailwind frontend
-│   └── api/                  # FastAPI + Pydantic v2 + PyMongo Async backend
+│   ├── web/                  # React 19 + TypeScript + Auth UI & Design System
+│   └── api/                  # FastAPI + Pydantic v2 + Auth/RBAC + PyMongo Async
 ├── packages/
 │   └── shared/               # Shared TypeScript contracts & module manifests
 ├── docs/
-│   ├── architecture.md       # System topology & Architecture Decision Records
-│   └── api-conventions.md    # Envelope, error codes, & WebSocket conventions
+│   ├── architecture.md       # System topology, ADRs, Auth & MongoDB design
+│   └── api-conventions.md    # Envelope, auth endpoints, & error codes
 ├── scripts/
 │   ├── check-secrets.ps1     # Secret & .env hygiene scanner
 │   └── verify-all.ps1        # Full local CI verification runner
 ├── .github/
 │   └── workflows/ci.yml      # Automated lint, typecheck, test, & audit pipeline
-├── docker-compose.yml        # Local containerized orchestration
-├── render.yaml               # Render backend deployment blueprint
+├── docker-compose.yml
+├── render.yaml
 ├── CONTRIBUTING.md
 ├── SECURITY.md
 └── LICENSE
@@ -73,26 +67,13 @@ resolveai/
 
 ---
 
-## Local Development Prerequisites
+## Local Development Setup
 
-- **Node.js** `>= 20.x` and **npm** `>= 10.x`
-- **Python** `>= 3.12` (verified on Python `3.13.14`)
-- **Git** `>= 2.40`
-- Optional: **Docker Desktop** for containerized local runs
-
----
-
-## Installation
-
-### 1. Clone and install Node workspace dependencies
+### 1. Install dependencies
 
 ```bash
-git clone https://github.com/manishvenki/resolveai.git
-cd resolveai
 npm install
 ```
-
-### 2. Set up Python virtual environment & install API dependencies
 
 Windows (PowerShell):
 
@@ -101,66 +82,52 @@ python -m venv .venv
 .\.venv\Scripts\pip.exe install -r apps\api\requirements-dev.txt
 ```
 
-macOS / Linux:
+### 2. Configure local environment files
 
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r apps/api/requirements-dev.txt
-```
-
-### 3. Configure environment variables (placeholders only)
+Copy the example templates to `.env` (never commit `.env` files):
 
 ```bash
 cp apps/api/.env.example apps/api/.env
 cp apps/web/.env.example apps/web/.env
 ```
 
-Never commit `.env` files or real credentials.
+Generate two distinct 64-byte secrets for `AUTH_ACCESS_TOKEN_SECRET` and `AUTH_REFRESH_TOKEN_SECRET`:
 
----
+```powershell
+.\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(64)); print(secrets.token_urlsafe(64))"
+```
 
-## Environment Variables Reference
+### 3. External Credentials Required in `.env`
 
-### Backend (`apps/api/.env`)
-
-| Variable | Description | Example / Placeholder |
+| Variable | File | Source |
 | --- | --- | --- |
-| `APP_NAME` | Service display name | `ResolveAI API` |
-| `APP_ENV` | `development`, `staging`, `production`, or `test` | `development` |
-| `APP_VERSION` | Semantic service version | `0.1.0` |
-| `API_V1_PREFIX` | Versioned API route prefix | `/api/v1` |
-| `HOST` | Bind interface | `0.0.0.0` |
-| `PORT` | HTTP port (`$PORT` used on Render) | `8000` |
-| `LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` | `INFO` |
-| `DEBUG` | Must be `false` in `production` | `false` |
-| `CORS_ORIGINS` | JSON array or CSV of allowed origins (no `*`) | `["http://localhost:5173"]` |
-| `MONGODB_URI` | MongoDB Atlas SRV connection string | `mongodb+srv://<user>:<pass>@<cluster>.mongodb.net/` |
-| `MONGODB_DATABASE` | Target database name | `resolveai_dev` |
-| `MONGODB_REQUIRED_ON_STARTUP` | Fail startup if MongoDB cannot connect | `false` |
-| `GEMINI_API_KEY` | Backend-only Gemini API key (Stage 2+) | `your_gemini_api_key_here` |
-| `GROQ_API_KEY` | Backend-only Groq API key (Stage 2+) | `your_groq_api_key_here` |
-| `PIPER_VOICE_MODEL_PATH` | Path to local Piper `.onnx` voice model | `./models/en_US-lessac-medium.onnx` |
+| `MONGODB_URI` | `apps/api/.env` | MongoDB Atlas cluster connection string |
+| `GOOGLE_CLIENT_ID` | `apps/api/.env` | Google Cloud Console OAuth 2.0 Web Client ID |
+| `VITE_GOOGLE_CLIENT_ID` | `apps/web/.env` | Same public Google OAuth Web Client ID (never put Client Secret in `apps/web/.env`) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL` | `apps/api/.env` | SMTP provider (e.g., `smtp.gmail.com` port `587` with an App Password) |
 
-### Frontend (`apps/web/.env`)
+See [apps/api/.env.example](apps/api/.env.example) and [apps/web/.env.example](apps/web/.env.example) for the complete list of variables and defaults.
 
-| Variable | Description | Example / Placeholder |
-| --- | --- | --- |
-| `VITE_API_BASE_URL` | Public API v1 base URL | `http://localhost:8000/api/v1` |
-| `VITE_APP_NAME` | Application display title | `ResolveAI` |
-| `VITE_APP_ENV` | Public build environment label | `development` |
+### 4. Provision the First `SUPER_ADMIN`
+
+Public registration always assigns `SUPPORT_AGENT`. To provision the first `SUPER_ADMIN` securely from the server environment:
+
+```powershell
+cd apps\api
+..\..\.venv\Scripts\python.exe -m app.cli.bootstrap_admin --email admin@example.com --full-name "Primary Admin"
+```
 
 ---
 
 ## Running Frontend & Backend
 
-Start the backend API (from `apps/api`):
+Backend API (from `apps/api`):
 
 ```powershell
 ..\..\.venv\Scripts\uvicorn.exe app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-Start the frontend dev server (from repo root):
+Frontend dev server (from repo root):
 
 ```bash
 npm run dev:web
@@ -180,7 +147,7 @@ npm run dev:web
 ..\..\.venv\Scripts\ruff.exe check app tests
 ..\..\.venv\Scripts\mypy.exe app tests
 ..\..\.venv\Scripts\pytest.exe -v
-..\..\.venv\Scripts\pip-audit.exe -r requirements.txt
+..\..\.venv\Scripts\pip-audit.exe --local
 ```
 
 ### Frontend & Shared (`apps/web`, `packages/shared`)
@@ -189,10 +156,12 @@ npm run dev:web
 npm run typecheck --workspace=@resolveai/shared
 npm run typecheck:web
 npm run lint:web
+npm run test:web
 npm run build:web
+npm audit --audit-level=high
 ```
 
-### Full Verification (Windows PowerShell)
+### Full Local CI Verification (Windows PowerShell)
 
 ```powershell
 .\scripts\verify-all.ps1
@@ -202,14 +171,14 @@ npm run build:web
 
 ## Development Roadmap
 
-- **Phase 1 / Stage 1 (Complete)**: Enterprise monorepo foundation, design system, FastAPI `/api/v1` core, PyMongo Async lifecycle, AI provider contracts, security baselines, Docker/CI/PaaS setup.
-- **Stage 2**: Authentication & RBAC, real-time WebSocket voice streaming, Groq Whisper STT, Gemini reasoning pipeline, Piper TTS synthesis, customer & ticket workflows.
-- **Stage 3**: Autonomous issue resolution engine, knowledge base retrieval with grounded citations, operational analytics & SLA telemetry.
+- **Phase 1 / Stage 1 (Complete)**: Monorepo foundation, enterprise design system, FastAPI `/api/v1`, PyMongo Async lifecycle, AI provider contracts, Docker/CI/PaaS setup.
+- **Phase 1 / Stage 2 (Complete)**: Argon2id registration/login, single-use email verification & password-reset links, Google OAuth verification, rotating HttpOnly refresh sessions with reuse detection, CSRF protection, distributed rate limiting, RBAC, and auth UI.
+- **Stage 3 (Next)**: Real-time WebSocket voice streaming, Groq Whisper STT, Gemini reasoning pipeline, Piper TTS synthesis, customer/ticket/knowledge workflows, and operational analytics.
 
 ---
 
 ## Security & Contributing
 
-- Review [SECURITY.md](SECURITY.md) for secret management and vulnerability reporting policies.
-- Review [CONTRIBUTING.md](CONTRIBUTING.md) for branching, commit, and code quality standards.
-- Detailed architecture notes live in [docs/architecture.md](docs/architecture.md) and [docs/api-conventions.md](docs/api-conventions.md).
+- Review [SECURITY.md](SECURITY.md) for authentication controls and vulnerability reporting.
+- Review [docs/architecture.md](docs/architecture.md) and [docs/api-conventions.md](docs/api-conventions.md) for technical specifications.
+- Review [CONTRIBUTING.md](CONTRIBUTING.md) before submitting pull requests.

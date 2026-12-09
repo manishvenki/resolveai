@@ -14,10 +14,12 @@ if ($forbiddenFiles) {
 
 $patterns = @(
     'AIza[0-9A-Za-z\-_]{35}',
+    'AQ\.[0-9A-Za-z\-_]{20,}',
+    'GOCSPX-[0-9A-Za-z\-_]{15,}',
     'gsk_[0-9A-Za-z]{20,}',
     'ghp_[0-9A-Za-z]{20,}',
     'gho_[0-9A-Za-z]{20,}',
-    'mongodb\+srv://[^<\s]+:[^<\s]+@',
+    'mongodb(\+srv)?://[^<\s]+:[^<\s]+@',
     '-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----'
 )
 

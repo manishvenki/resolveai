@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
+from app.api.v1.endpoints.auth import router as auth_router
 from app.api.v1.endpoints.health import router as health_router
 from app.api.v1.endpoints.modules_boundary import domain_boundary_routers
 from app.api.v1.endpoints.system import router as system_router
@@ -12,6 +13,7 @@ from app.api.v1.ws import router as ws_router
 api_v1_router = APIRouter()
 api_v1_router.include_router(health_router)
 api_v1_router.include_router(system_router)
+api_v1_router.include_router(auth_router)
 api_v1_router.include_router(ws_router)
 
 for domain_router in domain_boundary_routers:

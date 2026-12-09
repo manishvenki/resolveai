@@ -56,7 +56,7 @@ class ValidationAppError(AppError):
         super().__init__(
             code="VALIDATION_ERROR",
             message=message,
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             details=details,
         )
 
@@ -69,6 +69,65 @@ class ServiceUnavailableError(AppError):
             code="SERVICE_UNAVAILABLE",
             message=message,
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+
+class UnauthorizedError(AppError):
+    """Raised when authentication credentials are missing, invalid, or expired."""
+
+    def __init__(
+        self,
+        message: str = "Authentication credentials are invalid or expired.",
+        code: str = "UNAUTHORIZED",
+    ) -> None:
+        super().__init__(
+            code=code,
+            message=message,
+            status_code=status.HTTP_401_UNAUTHORIZED,
+        )
+
+
+class ForbiddenError(AppError):
+    """Raised when an authenticated principal lacks required permissions or verification."""
+
+    def __init__(
+        self,
+        message: str = "You do not have permission to perform this action.",
+        code: str = "FORBIDDEN",
+    ) -> None:
+        super().__init__(
+            code=code,
+            message=message,
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+
+
+class ConflictError(AppError):
+    """Raised when a resource state conflicts with an existing record."""
+
+    def __init__(
+        self,
+        message: str = "The request conflicts with an existing resource.",
+        code: str = "CONFLICT",
+    ) -> None:
+        super().__init__(
+            code=code,
+            message=message,
+            status_code=status.HTTP_409_CONFLICT,
+        )
+
+
+class RateLimitError(AppError):
+    """Raised when a client exceeds the configured request rate limit."""
+
+    def __init__(
+        self,
+        message: str = "Too many authentication requests. Please retry shortly.",
+    ) -> None:
+        super().__init__(
+            code="RATE_LIMITED",
+            message=message,
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
         )
 
 
@@ -142,7 +201,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             )
         return _envelope_response(
             request=request,
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             code="VALIDATION_ERROR",
             message="Request payload or query parameters failed validation.",
             details=details,

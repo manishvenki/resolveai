@@ -23,40 +23,97 @@ export class ApiClientError extends Error {
   }
 }
 
+let inMemoryAccessToken: string | null = null;
+let refreshHandler: (() => Promise<string | null>) | null = null;
+
+export function setApiAccessToken(token: string | null): void {
+  inMemoryAccessToken = token;
+}
+
+export function registerTokenRefreshHandler(
+  handler: (() => Promise<string | null>) | null,
+): void {
+  refreshHandler = handler;
+}
+
+export function readCookieValue(name: string): string | null {
+  if (typeof document === "undefined" || !document.cookie) {
+    return null;
+  }
+  const prefix = `${encodeURIComponent(name)}=`;
+  for (const part of document.cookie.split(";")) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      return decodeURIComponent(trimmed.slice(prefix.length));
+    }
+  }
+  return null;
+}
+
+export interface ApiRequestOptions extends RequestInit {
+  skipAuthRefresh?: boolean;
+  includeCsrf?: boolean;
+}
+
 export async function apiRequest<T>(
   path: string,
-  init: RequestInit = {},
+  options: ApiRequestOptions = {},
 ): Promise<ApiResponse<T>> {
+  const { skipAuthRefresh = false, includeCsrf = false, ...init } = options;
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
   const url = `${publicEnv.apiBaseUrl}${normalizedPath}`;
-  const requestId =
-    typeof crypto !== "undefined" && "randomUUID" in crypto
-      ? crypto.randomUUID()
-      : `web-${Date.now()}`;
 
-  const headers = new Headers(init.headers);
-  headers.set("Accept", "application/json");
-  headers.set("X-Request-ID", requestId);
-  if (init.body && !headers.has("Content-Type")) {
-    headers.set("Content-Type", "application/json");
-  }
+  const executeFetch = async (tokenOverride?: string | null): Promise<Response> => {
+    const requestId =
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `web-${Date.now()}`;
 
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      ...init,
-      headers,
-    });
-  } catch (err) {
-    throw new ApiClientError({
-      message:
-        err instanceof Error
-          ? `Unable to reach API server (${err.message}).`
-          : "Unable to reach API server.",
-      status: 0,
-      code: "NETWORK_ERROR",
-      requestId,
-    });
+    const headers = new Headers(init.headers);
+    headers.set("Accept", "application/json");
+    headers.set("X-Request-ID", requestId);
+    if (init.body && !headers.has("Content-Type")) {
+      headers.set("Content-Type", "application/json");
+    }
+
+    const activeToken = tokenOverride !== undefined ? tokenOverride : inMemoryAccessToken;
+    if (activeToken && !headers.has("Authorization")) {
+      headers.set("Authorization", `Bearer ${activeToken}`);
+    }
+
+    if (includeCsrf) {
+      const csrfToken = readCookieValue("resolveai_csrf");
+      if (csrfToken && !headers.has("X-CSRF-Token")) {
+        headers.set("X-CSRF-Token", csrfToken);
+      }
+    }
+
+    try {
+      return await fetch(url, {
+        ...init,
+        credentials: "include",
+        headers,
+      });
+    } catch (err) {
+      throw new ApiClientError({
+        message:
+          err instanceof Error
+            ? `Unable to reach API server (${err.message}).`
+            : "Unable to reach API server.",
+        status: 0,
+        code: "NETWORK_ERROR",
+        requestId,
+      });
+    }
+  };
+
+  let response = await executeFetch();
+
+  if (response.status === 401 && !skipAuthRefresh && refreshHandler) {
+    const nextToken = await refreshHandler();
+    if (nextToken) {
+      response = await executeFetch(nextToken);
+    }
   }
 
   let parsed: ApiResponse<T> | null = null;
@@ -67,7 +124,7 @@ export async function apiRequest<T>(
       message: `API returned an unreadable response (HTTP ${response.status}).`,
       status: response.status,
       code: "INVALID_RESPONSE",
-      requestId: response.headers.get("X-Request-ID") ?? requestId,
+      requestId: response.headers.get("X-Request-ID") ?? undefined,
     });
   }
 
@@ -76,7 +133,7 @@ export async function apiRequest<T>(
       message: parsed.error?.message || `Request failed with HTTP ${response.status}.`,
       status: response.status,
       code: parsed.error?.code || "API_ERROR",
-      requestId: parsed.meta?.request_id ?? requestId,
+      requestId: parsed.meta?.request_id,
       details: parsed.error?.details,
     });
   }

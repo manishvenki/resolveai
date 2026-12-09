@@ -30,15 +30,9 @@ Every HTTP response uses the `ApiResponse<T>` JSON envelope:
   "success": false,
   "data": null,
   "error": {
-    "code": "VALIDATION_ERROR",
-    "message": "Request payload or query parameters failed validation.",
-    "details": [
-      {
-        "field": "body.email",
-        "message": "value is not a valid email address",
-        "type": "value_error"
-      }
-    ]
+    "code": "UNAUTHORIZED",
+    "message": "Invalid email or password.",
+    "details": null
   },
   "meta": {
     "request_id": "req-12345",
@@ -48,22 +42,43 @@ Every HTTP response uses the `ApiResponse<T>` JSON envelope:
 }
 ```
 
+## Authentication Endpoints (`/api/v1/auth`)
+
+| Method | Path | Auth / CSRF | Description |
+| --- | --- | --- | --- |
+| `POST` | `/api/v1/auth/register` | Public (Rate-limited) | Register unprivileged `SUPPORT_AGENT` & send verification link |
+| `POST` | `/api/v1/auth/verify-email` | Public (Rate-limited) | Consume single-use verification token & activate email |
+| `POST` | `/api/v1/auth/resend-verification` | Public (Rate-limited) | Enumeration-safe verification link resend |
+| `POST` | `/api/v1/auth/login` | Public (Rate-limited) | Argon2id login; returns access JWT + sets `HttpOnly` refresh & CSRF cookies |
+| `POST` | `/api/v1/auth/google` | Public (Rate-limited) | Verify Google Identity Services ID token & issue session |
+| `POST` | `/api/v1/auth/refresh` | Cookie + `Origin` + `X-CSRF-Token` | Rotate refresh session & issue new access JWT (with reuse detection) |
+| `POST` | `/api/v1/auth/logout` | Cookie + `Origin` + `X-CSRF-Token` | Revoke current refresh session & clear auth cookies |
+| `POST` | `/api/v1/auth/logout-all` | Bearer JWT (+ CSRF if cookie) | Revoke all active sessions for current user |
+| `POST` | `/api/v1/auth/forgot-password` | Public (Rate-limited) | Enumeration-safe password reset link request |
+| `POST` | `/api/v1/auth/reset-password` | Public (Rate-limited) | Consume reset token, update Argon2id password & revoke all sessions |
+| `GET` | `/api/v1/auth/me` | Bearer JWT | Fetch sanitized user profile, role, and RBAC permissions |
+| `PATCH` | `/api/v1/auth/me` | Bearer JWT | Update editable profile fields (`full_name`) |
+| `GET` | `/api/v1/auth/sessions` | Bearer JWT | List active non-revoked refresh sessions |
+| `GET` | `/api/v1/auth/admin/users` | Bearer JWT (`SUPER_ADMIN`) | List workspace users |
+| `PATCH` | `/api/v1/auth/admin/users/{user_id}/role` | Bearer JWT (`SUPER_ADMIN`) | Assign user role |
+
 ## Canonical Error Codes
 
 - `VALIDATION_ERROR` (422): Pydantic schema or query validation failure.
-- `NOT_FOUND` (404): Unknown route or missing domain entity.
-- `METHOD_NOT_ALLOWED` (405): Unsupported HTTP verb.
-- `UNAUTHORIZED` (401) / `FORBIDDEN` (403): Reserved for Stage 2 authentication & RBAC.
-- `MODULE_NOT_IMPLEMENTED` (501): Reserved boundary endpoint scheduled for Stage 2 or Stage 3.
+- `UNAUTHORIZED` (401): Missing, invalid, or expired access/refresh token or credentials.
+- `TOKEN_REUSE_DETECTED` (401): Replayed rotated refresh token; entire session family revoked.
+- `INVALID_VERIFICATION_TOKEN` / `INVALID_RESET_TOKEN` (401): Expired, used, or invalid link token.
+- `EMAIL_NOT_VERIFIED` (403): Account email verification required before login.
+- `ACCOUNT_DISABLED` (403): Account deactivated by administrator.
+- `UNSAFE_ACCOUNT_LINK` (403): Google linking blocked because existing local account email is unverified.
+- `CSRF_ORIGIN_INVALID` / `CSRF_TOKEN_INVALID` (403): Cross-origin or missing/mismatched double-submit CSRF token.
+- `FORBIDDEN` (403): Authenticated principal lacks required role or permission.
+- `CONFLICT` (409): Duplicate account or Google identity link conflict.
+- `RATE_LIMITED` (429): Authentication rate-limit window exceeded.
+- `MODULE_NOT_IMPLEMENTED` (501): Reserved boundary endpoint scheduled for Stage 3.
 - `SERVICE_UNAVAILABLE` (503): Required downstream dependency unreachable.
-- `INTERNAL_ERROR` (500): Unhandled server exception (internal details masked when `DEBUG=false`).
+- `INTERNAL_ERROR` (500): Unhandled server exception (details masked when `DEBUG=false`).
 
 ## Correlation Headers
 
 Clients may supply `X-Request-ID`. If omitted, the API generates a UUIDv4 and returns it in both the `X-Request-ID` response header and `meta.request_id`.
-
-## WebSocket Handshake (`/api/v1/ws/session`)
-
-1. Server accepts connection and emits `{"event": "session.ready", "connection_id": "...", "stage": "foundation"}`.
-2. Client may send `{"event": "ping"}`; server replies with `{"event": "pong", "connection_id": "..."}`.
-3. Stage 2 will extend this channel for multiplexed audio frames and streaming transcript/agent events.

@@ -12,7 +12,7 @@ from app.core.responses import ApiResponse, ok
 
 router = APIRouter(prefix="/system", tags=["System"])
 
-ModuleReadiness = Literal["foundation", "planned_stage_2", "planned_stage_3"]
+ModuleReadiness = Literal["foundation", "active", "planned_stage_2", "planned_stage_3"]
 
 
 class PlatformModuleDescriptor(BaseModel):
@@ -42,8 +42,8 @@ PLATFORM_MODULES: list[PlatformModuleDescriptor] = [
         id="auth",
         name="Authentication & Access",
         route_prefix="/api/v1/auth",
-        readiness="planned_stage_2",
-        description="Identity verification, RBAC policies, and tenant isolation.",
+        readiness="active",
+        description="Argon2id authentication, Google OAuth, rotating refresh sessions, and RBAC.",
     ),
     PlatformModuleDescriptor(
         id="calls",
@@ -117,7 +117,7 @@ async def list_platform_modules(
         product="ResolveAI",
         tagline="Intelligent Voice Support & Autonomous Issue Resolution",
         api_version=settings.app_version,
-        stage="Phase 1 / Stage 1 — Foundation",
+        stage="Phase 1 / Stage 2 — Authentication & Identity",
         websocket_ready=True,
         database_driver="pymongo.AsyncMongoClient",
         modules=PLATFORM_MODULES,

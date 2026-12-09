@@ -2,9 +2,11 @@ export interface PublicEnv {
   apiBaseUrl: string;
   appName: string;
   appEnv: string;
+  googleClientId: string | null;
 }
 
 const rawApiBase = import.meta.env.VITE_API_BASE_URL as string | undefined;
+const rawGoogleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
 
 export const publicEnv: PublicEnv = {
   apiBaseUrl: (rawApiBase && rawApiBase.trim() ? rawApiBase.trim() : "/api/v1").replace(
@@ -13,6 +15,8 @@ export const publicEnv: PublicEnv = {
   ),
   appName: (import.meta.env.VITE_APP_NAME as string | undefined)?.trim() || "ResolveAI",
   appEnv: (import.meta.env.VITE_APP_ENV as string | undefined)?.trim() || import.meta.env.MODE,
+  googleClientId:
+    rawGoogleClientId && rawGoogleClientId.trim() ? rawGoogleClientId.trim() : null,
 };
 
 export function resolveWsUrl(path: string): string {

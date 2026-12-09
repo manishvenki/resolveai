@@ -1,10 +1,21 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MotionConfig } from "framer-motion";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { AppShell } from "@/components/layout/AppShell";
+import { UserManagementPage } from "@/features/admin/UserManagementPage";
 import { ModuleBoundaryPage } from "@/features/architecture/ModuleBoundaryPage";
+import { AuthProvider } from "@/features/auth/AuthContext";
+import { ProtectedRoute, PublicOnlyRoute } from "@/features/auth/RouteGuards";
+import { AuthCallbackPage } from "@/features/auth/pages/AuthCallbackPage";
+import { ForgotPasswordPage } from "@/features/auth/pages/ForgotPasswordPage";
+import { LoginPage } from "@/features/auth/pages/LoginPage";
+import { RegisterPage } from "@/features/auth/pages/RegisterPage";
+import { ResetPasswordPage } from "@/features/auth/pages/ResetPasswordPage";
+import { UnauthorizedPage } from "@/features/auth/pages/UnauthorizedPage";
+import { VerifyEmailPage } from "@/features/auth/pages/VerifyEmailPage";
 import { DesignSystemPage } from "@/features/design-system/DesignSystemPage";
 import { OverviewPage } from "@/features/overview/OverviewPage";
+import { ProfilePage } from "@/features/profile/ProfilePage";
 import { EnvironmentPage } from "@/features/settings/EnvironmentPage";
 
 const queryClient = new QueryClient({
@@ -16,21 +27,73 @@ const queryClient = new QueryClient({
   },
 });
 
+function AuthenticatedShellLayout() {
+  return (
+    <ProtectedRoute>
+      <AppShell>
+        <Outlet />
+      </AppShell>
+    </ProtectedRoute>
+  );
+}
+
+export function AppRoutes() {
+  return (
+    <Routes>
+      {/* Public Auth Routes */}
+      <Route
+        path="/login"
+        element={
+          <PublicOnlyRoute>
+            <LoginPage />
+          </PublicOnlyRoute>
+        }
+      />
+      <Route
+        path="/register"
+        element={
+          <PublicOnlyRoute>
+            <RegisterPage />
+          </PublicOnlyRoute>
+        }
+      />
+      <Route path="/verify-email" element={<VerifyEmailPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route path="/auth/callback" element={<AuthCallbackPage />} />
+
+      {/* Protected Application Routes */}
+      <Route element={<AuthenticatedShellLayout />}>
+        <Route path="/" element={<OverviewPage />} />
+        <Route path="/profile" element={<ProfilePage />} />
+        <Route path="/design-system" element={<DesignSystemPage />} />
+        <Route path="/environment" element={<EnvironmentPage />} />
+        <Route path="/modules/:moduleId" element={<ModuleBoundaryPage />} />
+        <Route path="/unauthorized" element={<UnauthorizedPage />} />
+        <Route
+          path="/admin/users"
+          element={
+            <ProtectedRoute allowedRoles={["SUPER_ADMIN"]}>
+              <UserManagementPage />
+            </ProtectedRoute>
+          }
+        />
+      </Route>
+
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
 export function App() {
   return (
     <MotionConfig reducedMotion="user">
       <QueryClientProvider client={queryClient}>
-        <BrowserRouter>
-          <AppShell>
-            <Routes>
-              <Route path="/" element={<OverviewPage />} />
-              <Route path="/design-system" element={<DesignSystemPage />} />
-              <Route path="/environment" element={<EnvironmentPage />} />
-              <Route path="/modules/:moduleId" element={<ModuleBoundaryPage />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </AppShell>
-        </BrowserRouter>
+        <AuthProvider>
+          <BrowserRouter>
+            <AppRoutes />
+          </BrowserRouter>
+        </AuthProvider>
       </QueryClientProvider>
     </MotionConfig>
   );

@@ -19,7 +19,16 @@ from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging, request_id_ctx
 from app.core.responses import ApiResponse
 from app.db.mongodb import MongoDatabaseManager
+from app.db.repositories.auth_repository import (
+    AuthRepository,
+    InMemoryAuthRepository,
+    MongoAuthRepository,
+)
 from app.services.ai.registry import AIProviderRegistry
+from app.services.auth.email_service import EmailService, SMTPEmailService
+from app.services.auth.google_oauth import GoogleIdentityVerifier, GoogleOAuthVerifier
+from app.services.auth.password import PasswordService
+from app.services.auth.tokens import TokenService
 from app.services.realtime.ws_manager import WebSocketConnectionManager
 
 logger = logging.getLogger(__name__)
@@ -44,6 +53,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
 
     await db_manager.connect()
+    if (
+        not getattr(app.state, "auth_repository_override", False)
+        and db_manager.is_connected
+    ):
+        mongo_repo = MongoAuthRepository(db_manager.database)
+        await mongo_repo.ensure_indexes()
+        app.state.auth_repository = mongo_repo
+        logger.info("Initialized MongoAuthRepository and verified authentication indexes")
+
     try:
         yield
     finally:
@@ -51,7 +69,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.info("ResolveAI API shutdown complete")
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    auth_repository: AuthRepository | None = None,
+    email_service: EmailService | None = None,
+    google_verifier: GoogleOAuthVerifier | None = None,
+) -> FastAPI:
     """Create and configure a FastAPI application instance."""
     resolved_settings = settings or get_settings()
     configure_logging(resolved_settings.log_level)
@@ -78,12 +102,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.ai_registry = AIProviderRegistry(resolved_settings)
     app.state.ws_manager = WebSocketConnectionManager()
 
+    app.state.auth_repository_override = auth_repository is not None
+    app.state.auth_repository = auth_repository or InMemoryAuthRepository()
+    app.state.password_service = PasswordService(resolved_settings)
+    app.state.token_service = TokenService(resolved_settings)
+    app.state.email_service = email_service or SMTPEmailService(resolved_settings)
+    app.state.google_verifier = google_verifier or GoogleIdentityVerifier(resolved_settings)
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=resolved_settings.cors_origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID", "X-CSRF-Token"],
         expose_headers=["X-Request-ID"],
     )
 

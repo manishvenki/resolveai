@@ -20,7 +20,7 @@ def test_unknown_route_returns_standard_not_found_envelope(client: TestClient) -
 
 
 def test_unhandled_exception_does_not_leak_internals_when_debug_false() -> None:
-    app = create_app(Settings(app_env="test", debug=False))
+    app = create_app(Settings(_env_file=None, app_env="test", debug=False))
     test_router = APIRouter()
 
     @test_router.get("/boom")

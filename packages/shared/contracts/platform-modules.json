@@ -6,8 +6,8 @@
       "id": "auth",
       "name": "Authentication & Access",
       "route_prefix": "/api/v1/auth",
-      "readiness": "planned_stage_2",
-      "description": "JWT/RBAC identity verification, session management, and tenant access boundaries."
+      "readiness": "active",
+      "description": "Argon2id credentials, Google Identity Services OAuth, rotating refresh sessions, and RBAC."
     },
     {
       "id": "calls",

@@ -74,7 +74,7 @@ export type PlatformModuleId =
   | "knowledge"
   | "analytics";
 
-export type ModuleReadiness = "foundation" | "planned_stage_2" | "planned_stage_3";
+export type ModuleReadiness = "foundation" | "active" | "planned_stage_2" | "planned_stage_3";
 
 export interface PlatformModuleContract {
   id: PlatformModuleId;
@@ -82,4 +82,65 @@ export interface PlatformModuleContract {
   route_prefix: string;
   readiness: ModuleReadiness;
   description: string;
+}
+
+export type UserRole = "SUPER_ADMIN" | "SUPERVISOR" | "SUPPORT_AGENT";
+
+export type Permission =
+  | "profile:read"
+  | "profile:write"
+  | "calls:read"
+  | "calls:write"
+  | "calls:monitor"
+  | "tickets:read"
+  | "tickets:write"
+  | "tickets:assign"
+  | "customers:read"
+  | "knowledge:read"
+  | "agents:read"
+  | "agents:manage"
+  | "analytics:read"
+  | "users:read"
+  | "users:manage"
+  | "roles:assign"
+  | "system:admin";
+
+export interface UserPublic {
+  id: string;
+  full_name: string;
+  email: string;
+  role: UserRole;
+  permissions: Permission[];
+  is_email_verified: boolean;
+  is_active: boolean;
+  has_google_linked: boolean;
+  created_at: string;
+  updated_at: string;
+  last_login_at: string | null;
+}
+
+export interface AuthTokensPayload {
+  access_token: string;
+  token_type: string;
+  expires_in_seconds: number;
+  user: UserPublic;
+}
+
+export interface RegisterResponsePayload {
+  message: string;
+  email: string;
+  requires_email_verification: boolean;
+}
+
+export interface ActionMessagePayload {
+  message: string;
+}
+
+export interface SessionSummary {
+  id: string;
+  user_agent: string | null;
+  ip_address: string | null;
+  created_at: string;
+  last_used_at: string;
+  expires_at: string;
 }

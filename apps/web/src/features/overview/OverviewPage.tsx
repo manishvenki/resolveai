@@ -73,8 +73,20 @@ export function OverviewPage() {
       key: "readiness",
       header: "Stage Allocation",
       render: (mod) => (
-        <Badge variant={mod.readiness === "planned_stage_2" ? "accent" : "info"}>
-          {mod.readiness === "planned_stage_2" ? "Stage 2" : "Stage 3"}
+        <Badge
+          variant={
+            mod.readiness === "active"
+              ? "success"
+              : mod.readiness === "planned_stage_2"
+                ? "accent"
+                : "info"
+          }
+        >
+          {mod.readiness === "active"
+            ? "Active"
+            : mod.readiness === "planned_stage_2"
+              ? "Stage 2"
+              : "Stage 3"}
         </Badge>
       ),
     },
@@ -384,12 +396,18 @@ export function OverviewPage() {
               <span className="text-xs text-[#8D96A6]">Target Implementation</span>
               <Badge
                 variant={
-                  selectedModule.readiness === "planned_stage_2" ? "accent" : "info"
+                  selectedModule.readiness === "active"
+                    ? "success"
+                    : selectedModule.readiness === "planned_stage_2"
+                      ? "accent"
+                      : "info"
                 }
               >
-                {selectedModule.readiness === "planned_stage_2"
-                  ? "Stage 2"
-                  : "Stage 3"}
+                {selectedModule.readiness === "active"
+                  ? "Active"
+                  : selectedModule.readiness === "planned_stage_2"
+                    ? "Stage 2"
+                    : "Stage 3"}
               </Badge>
             </div>
             <p className="text-xs leading-relaxed text-[#C7CEDB]">

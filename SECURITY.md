@@ -2,11 +2,11 @@
 
 ## Supported Versions
 
-ResolveAI is currently in active foundational development (Phase 1 / Stage 1). Security updates apply to the `main` branch.
+ResolveAI is currently in Phase 1 / Stage 2 (Authentication, Google OAuth & Core Security). Security updates apply to the `main` branch.
 
 | Version | Supported |
 | --- | --- |
-| `main` (Phase 1) | Yes |
+| `main` (Phase 1 / Stage 2) | Yes |
 
 ## Reporting a Vulnerability
 
@@ -17,11 +17,20 @@ Instead:
 1. Contact the repository maintainers privately with a detailed description, reproduction steps, and potential impact.
 2. Allow reasonable time for triage and remediation before public disclosure.
 
-## Foundational Security Practices
+## Authentication & Application Security Controls
 
-- **Zero Secrets in Source Control**: Never commit `.env` files, API keys, database connection strings, certificates, or customer data. Use `.env.example` templates with placeholder values only.
-- **Backend-Only Secret Access**: All AI provider credentials (`GEMINI_API_KEY`, `GROQ_API_KEY`) and database URIs (`MONGODB_URI`) live strictly on the backend. Frontend variables must be explicitly prefixed with `VITE_` and contain only non-sensitive configuration (e.g., API base URL).
-- **Strict CORS & Input Validation**: All API payloads are validated with Pydantic v2 schemas. CORS origins are explicitly configured via environment variables without wildcard credentials.
-- **Safe Exception Handling**: Production error responses omit internal stack traces and infrastructure details while logging structured correlation IDs on the server.
-- **Least-Privilege Containers**: Docker images run as non-root users with minimal base layers and pinned dependencies.
-- **Dependency Hygiene**: Python and Node dependencies are pinned and audited in CI (`pip-audit` / `npm audit`).
+- **Zero Secrets in Source Control**: Never commit `.env` files, API keys, database connection strings, SMTP credentials, JWT secrets, or customer data. Use `.env.example` templates with placeholder values only.
+- **Backend-Only Secret Access**: All JWT signing keys (`AUTH_ACCESS_TOKEN_SECRET`, `AUTH_REFRESH_TOKEN_SECRET`), database URIs (`MONGODB_URI`), SMTP passwords, and AI provider keys live strictly on the backend. Frontend variables must be prefixed with `VITE_` and contain only public identifiers (such as `VITE_GOOGLE_CLIENT_ID`).
+- **Argon2id Password Hashing**: Passwords are hashed using `argon2-cffi` (`Type.ID`) with configurable memory, time, and parallelism parameters, and missing-user login checks run dummy verifications to reduce timing side-channels.
+- **JWT & Rotating Refresh Sessions**:
+  - Access JWTs are short-lived (`HS256`), validated strictly on `iss`, `aud`, `exp`, `iat`, `sub`, and `token_type`, and held only in browser memory (never in `localStorage` or `sessionStorage`).
+  - Refresh tokens are stored exclusively in `HttpOnly` cookies (`resolveai_refresh`), persisted in MongoDB only as SHA-256 digests, and rotated atomically on every `/api/v1/auth/refresh`.
+  - Replaying an already-rotated refresh token triggers **token reuse detection** and revokes the entire session family.
+- **CSRF & Origin Validation**: Cookie-authenticated refresh/logout endpoints enforce `Origin` / `Referer` allowlist validation and a double-submit `X-CSRF-Token` header check.
+- **Google Identity Services Verification**: Backend `/api/v1/auth/google` verifies Google ID tokens against Google's public certificates, checking `iss`, `aud` (`GOOGLE_CLIENT_ID`), `exp`, and `email_verified`. Unverified local accounts cannot be silently hijacked via Google linking.
+- **Single-Use Verification & Reset Links**: Email verification and password-reset tokens are generated via `secrets.token_urlsafe(32)`, stored only as SHA-256 hashes, invalidated on reissue, and consumed atomically via `find_one_and_update`. Password resets revoke all active user sessions.
+- **No OTP Flows**: Authentication relies solely on Argon2id credentials, single-use signed/hashed email links, and verified Google OAuth.
+- **Backend-Enforced RBAC**: Roles (`SUPER_ADMIN`, `SUPERVISOR`, `SUPPORT_AGENT`) are assigned strictly on the backend; public registration always creates unprivileged `SUPPORT_AGENT` accounts, and initial `SUPER_ADMIN` provisioning requires the offline CLI (`python -m app.cli.bootstrap_admin`).
+- **Distributed Rate Limiting**: Authentication endpoints enforce fixed-window rate limits backed by MongoDB (`rate_limits` collection with TTL cleanup) so limits remain consistent across multiple backend replicas.
+- **Safe Exception Handling & Logging**: Production error responses mask stack traces and internal infrastructure details; logs never emit passwords, JWTs, cookies, or SMTP credentials.
+- **Dependency Hygiene**: Python and Node dependencies are pinned and audited in CI (`pip-audit --local` and `npm audit --audit-level=high`).

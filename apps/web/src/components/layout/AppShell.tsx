@@ -4,22 +4,25 @@ import {
   BookOpen,
   Bot,
   CheckCircle2,
-  Cpu,
   Globe,
   Layers,
+  LogOut,
   Menu,
-  PhoneCall,
   Palette,
+  PhoneCall,
   Settings2,
+  Shield,
   ShieldCheck,
   Ticket,
+  UserCircle2,
   Users,
   X,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { NavLink, useLocation } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { BrandMark } from "@/components/layout/BrandMark";
-import { Badge } from "@/components/ui";
+import { Badge, Button } from "@/components/ui";
+import { useAuth } from "@/features/auth/AuthContext";
 import { fetchHealthStatus } from "@/lib/api/system";
 import { cn } from "@/lib/cn";
 import { publicEnv } from "@/lib/env";
@@ -33,17 +36,18 @@ interface NavItem {
 
 const foundationLinks: NavItem[] = [
   { to: "/", label: "Architecture Overview", icon: <Layers className="h-4 w-4" /> },
+  { to: "/profile", label: "Account & Sessions", icon: <UserCircle2 className="h-4 w-4" />, badge: "Active" },
   { to: "/design-system", label: "Design System", icon: <Palette className="h-4 w-4" /> },
   { to: "/environment", label: "Runtime & Diagnostics", icon: <Settings2 className="h-4 w-4" /> },
 ];
 
 const domainBoundaryLinks: NavItem[] = [
-  { to: "/modules/calls", label: "Voice Calls", icon: <PhoneCall className="h-4 w-4" />, badge: "Stage 2" },
-  { to: "/modules/translation", label: "Translation", icon: <Globe className="h-4 w-4" />, badge: "Stage 2" },
-  { to: "/modules/agents", label: "AI Agents", icon: <Bot className="h-4 w-4" />, badge: "Stage 2" },
-  { to: "/modules/tickets", label: "Tickets", icon: <Ticket className="h-4 w-4" />, badge: "Stage 2" },
-  { to: "/modules/customers", label: "Customers", icon: <Users className="h-4 w-4" />, badge: "Stage 2" },
-  { to: "/modules/auth", label: "Authentication", icon: <ShieldCheck className="h-4 w-4" />, badge: "Stage 2" },
+  { to: "/modules/auth", label: "Authentication", icon: <ShieldCheck className="h-4 w-4" />, badge: "Active" },
+  { to: "/modules/calls", label: "Voice Calls", icon: <PhoneCall className="h-4 w-4" />, badge: "Stage 3" },
+  { to: "/modules/translation", label: "Translation", icon: <Globe className="h-4 w-4" />, badge: "Stage 3" },
+  { to: "/modules/agents", label: "AI Agents", icon: <Bot className="h-4 w-4" />, badge: "Stage 3" },
+  { to: "/modules/tickets", label: "Tickets", icon: <Ticket className="h-4 w-4" />, badge: "Stage 3" },
+  { to: "/modules/customers", label: "Customers", icon: <Users className="h-4 w-4" />, badge: "Stage 3" },
   { to: "/modules/resolution", label: "Issue Resolution", icon: <CheckCircle2 className="h-4 w-4" />, badge: "Stage 3" },
   { to: "/modules/knowledge", label: "Knowledge Base", icon: <BookOpen className="h-4 w-4" />, badge: "Stage 3" },
   { to: "/modules/analytics", label: "Analytics", icon: <Activity className="h-4 w-4" />, badge: "Stage 3" },
@@ -51,7 +55,10 @@ const domainBoundaryLinks: NavItem[] = [
 
 export function AppShell({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const location = useLocation();
+  const navigate = useNavigate();
+  const { user, logout, hasRole } = useAuth();
 
   const healthQuery = useQuery({
     queryKey: ["system-health"],
@@ -66,6 +73,16 @@ export function AppShell({ children }: { children: ReactNode }) {
     : apiOnline
       ? `API ${healthQuery.data.status}`
       : "API offline";
+
+  const handleLogout = async () => {
+    setIsLoggingOut(true);
+    try {
+      await logout();
+      navigate("/login", { replace: true });
+    } finally {
+      setIsLoggingOut(false);
+    }
+  };
 
   const renderNavSection = (title: string, items: NavItem[]) => (
     <div className="space-y-1">
@@ -92,7 +109,14 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span className="truncate">{item.label}</span>
           </span>
           {item.badge && (
-            <span className="rounded bg-[#1B1F27] px-1.5 py-0.5 text-[10px] font-medium text-[#7D8594]">
+            <span
+              className={cn(
+                "rounded px-1.5 py-0.5 text-[10px] font-medium",
+                item.badge === "Active"
+                  ? "bg-[#10B981]/15 text-[#6EE7B7]"
+                  : "bg-[#1B1F27] text-[#7D8594]",
+              )}
+            >
               {item.badge}
             </span>
           )}
@@ -112,7 +136,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 {publicEnv.appName}
               </span>
               <Badge variant="accent" className="px-1.5 py-0 text-[10px]">
-                Phase 1
+                Stage 2
               </Badge>
             </div>
             <p className="truncate text-[11px] text-[#7D8594]">
@@ -122,36 +146,66 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
 
         <nav aria-label="Primary navigation" className="space-y-6">
-          {renderNavSection("Foundation", foundationLinks)}
+          {renderNavSection("Workspace", foundationLinks)}
+          {hasRole("SUPER_ADMIN") &&
+            renderNavSection("Administration", [
+              {
+                to: "/admin/users",
+                label: "User & Role Access",
+                icon: <Shield className="h-4 w-4" />,
+                badge: "Admin",
+              },
+            ])}
           {renderNavSection("Domain Boundaries", domainBoundaryLinks)}
         </nav>
       </div>
 
-      <div className="mt-6 rounded-xl border border-[#222630] bg-[#121419] p-3.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="flex items-center gap-2 text-xs font-medium text-[#D1D7E2]">
-            <Cpu className="h-3.5 w-3.5 text-[#FF6B2C]" />
-            Stage 1 Foundation
-          </span>
-          <Badge variant="neutral" className="text-[10px]">
-            v0.1.0
-          </Badge>
+      {user && (
+        <div className="mt-6 rounded-xl border border-[#222630] bg-[#121419] p-3.5 space-y-3">
+          <Link
+            to="/profile"
+            onClick={() => setMobileOpen(false)}
+            className="block space-y-1 group"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate text-xs font-semibold text-white group-hover:text-[#FF9A6C]">
+                {user.full_name}
+              </span>
+              <Badge variant={user.is_email_verified ? "success" : "warning"} dot>
+                {user.is_active ? "Active" : "Disabled"}
+              </Badge>
+            </div>
+            <p className="truncate font-mono text-[11px] text-[#7D8594]">
+              {user.email}
+            </p>
+            <div className="pt-1">
+              <Badge variant="neutral" className="font-mono text-[10px]">
+                {user.role}
+              </Badge>
+            </div>
+          </Link>
+
+          <Button
+            variant="secondary"
+            size="sm"
+            className="w-full"
+            isLoading={isLoggingOut}
+            leftIcon={<LogOut className="h-3.5 w-3.5" />}
+            onClick={() => void handleLogout()}
+          >
+            Sign Out
+          </Button>
         </div>
-        <p className="mt-1.5 text-[11px] leading-relaxed text-[#7D8594]">
-          Core monorepo, contracts, UI system, and API readiness verified.
-        </p>
-      </div>
+      )}
     </div>
   );
 
   return (
     <div className="min-h-screen flex bg-[#0B0C0E] text-[#F5F7FA]">
-      {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:w-68 lg:shrink-0 lg:flex-col border-r border-[#1D212A] bg-[#0E1014]/90 px-3.5 py-5">
         {sidebarContent}
       </aside>
 
-      {/* Mobile Drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div
@@ -175,7 +229,6 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       )}
 
-      {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex h-15 items-center justify-between gap-4 border-b border-[#1D212A] bg-[#0B0C0E]/85 px-4 sm:px-6 lg:px-8 backdrop-blur-md">
           <div className="flex items-center gap-3 min-w-0">
@@ -206,7 +259,14 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               {apiStatusLabel}
             </Badge>
-            <Badge variant="neutral" className="hidden sm:inline-flex font-mono">
+            {user && (
+              <Link to="/profile" className="hidden sm:inline-flex">
+                <Badge variant="accent" className="font-mono">
+                  {user.role}
+                </Badge>
+              </Link>
+            )}
+            <Badge variant="neutral" className="hidden md:inline-flex font-mono">
               {publicEnv.appEnv}
             </Badge>
           </div>

@@ -67,6 +67,9 @@ jobs:
       - name: Lint web app
         run: npm run lint:web
 
+      - name: Run frontend tests
+        run: npm run test:web
+
       - name: Build web app
         run: npm run build:web
 

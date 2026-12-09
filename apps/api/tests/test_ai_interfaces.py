@@ -11,6 +11,8 @@ from app.services.ai.registry import AIProviderRegistry
 
 async def test_ai_registry_reports_unconfigured_by_default() -> None:
     settings = Settings(
+        _env_file=None,
+        auth_enabled=False,
         gemini_api_key=None,
         groq_api_key=None,
         piper_voice_model_path="./none.onnx",
@@ -24,7 +26,12 @@ async def test_ai_registry_reports_unconfigured_by_default() -> None:
 
 
 async def test_ai_registry_reports_configured_when_keys_present() -> None:
-    settings = Settings(gemini_api_key="test-gemini-key", groq_api_key="test-groq-key")
+    settings = Settings(
+        _env_file=None,
+        auth_enabled=False,
+        gemini_api_key="test-gemini-key",
+        groq_api_key="test-groq-key",
+    )
     registry = AIProviderRegistry(settings)
     readiness = await registry.check_all()
 
@@ -33,7 +40,7 @@ async def test_ai_registry_reports_configured_when_keys_present() -> None:
 
 
 async def test_stage1_provider_execution_raises_not_implemented() -> None:
-    registry = AIProviderRegistry(Settings())
+    registry = AIProviderRegistry(Settings(_env_file=None, auth_enabled=False))
 
     with pytest.raises(ModuleNotImplementedError):
         await registry.llm.generate(

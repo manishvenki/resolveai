@@ -2,50 +2,67 @@
 
 ## 1. Purpose & Architectural Principles
 
-ResolveAI is an enterprise-grade, AI-powered multilingual voice support and autonomous issue resolution platform. The Phase 1 / Stage 1 foundation establishes strict boundaries across presentation, API orchestration, domain contracts, database lifecycle, and AI provider abstractions:
+ResolveAI is an enterprise-grade, AI-powered multilingual voice support and autonomous issue resolution platform.
 
 1. **Monorepo Separation**: Frontend (`apps/web`), backend (`apps/api`), shared TypeScript/JSON contracts (`packages/shared`), and operational documentation (`docs/`) live in one repository with clear boundaries.
-2. **Backend-Only Secrets**: AI provider credentials (`GEMINI_API_KEY`, `GROQ_API_KEY`) and database connection strings (`MONGODB_URI`) are strictly confined to the backend environment via Pydantic `SecretStr` fields.
-3. **Provider Independence**: Voice and LLM capabilities are modeled behind abstract interfaces (`LLMProvider`, `STTProvider`, `TTSProvider`) so vendor SDK changes do not leak into domain or route logic.
-4. **Honest Stage Boundaries**: Reserved Stage 2 and Stage 3 modules expose real route prefixes and architectural metadata while returning deterministic `501 MODULE_NOT_IMPLEMENTED` envelopes for unimplemented execution endpoints rather than fake data.
+2. **Backend-Only Secrets**: JWT secrets, MongoDB URIs, SMTP credentials, and AI provider keys (`GEMINI_API_KEY`, `GROQ_API_KEY`) are strictly confined to the backend environment via Pydantic `SecretStr` fields.
+3. **Provider Independence**: Voice/LLM integrations and transactional email/OAuth verification sit behind clean abstractions so vendor changes do not leak into route handlers.
+4. **Honest Stage Boundaries**: Stage 2 activates full authentication, Google OAuth, and RBAC under `/api/v1/auth`. Stage 3 voice, translation, agent, resolution, knowledge, and analytics modules remain cleanly reserved.
 
 ## 2. System Topology
 
 ```mermaid
 flowchart LR
-  User["Browser / Voice Client"] -->|"HTTPS + WSS"| Web["apps/web (React 19 + Vite)"]
+  User["Browser / Client"] -->|"HTTPS + HttpOnly Cookie + Bearer JWT"| Web["apps/web (React 19 + Vite)"]
   Web -->|"/api/v1 REST & WebSocket"| API["apps/api (FastAPI + Pydantic v2)"]
   API -->|"pymongo.AsyncMongoClient"| DB[("MongoDB Atlas")]
-  API -->|"LLMProvider"| Gemini["Gemini API (Stage 2)"]
-  API -->|"STTProvider"| Groq["Groq Whisper (Stage 2)"]
-  API -->|"TTSProvider"| Piper["Piper TTS (Stage 2)"]
+  API -->|"google-auth JWKS"| Google["Google Identity Services"]
+  API -->|"aiosmtplib STARTTLS"| SMTP["SMTP Relay"]
+  API -->|"LLM / STT / TTS Interfaces"| AI["Gemini / Groq / Piper (Stage 3)"]
 ```
 
-## 3. Architecture Decision Records (ADRs)
+## 3. Stage 2 Authentication & RBAC Architecture
+
+### Token & Session Lifecycle
+
+1. **Login / Google Sign-In**: Backend verifies credentials (Argon2id) or Google ID token (`google-auth`), then returns a short-lived `HS256` access JWT in the JSON response body and sets an `HttpOnly` refresh cookie (`resolveai_refresh`) plus a readable double-submit CSRF cookie (`resolveai_csrf`).
+2. **Browser Memory Only**: `apps/web` stores the access JWT solely in React memory (`AuthContext` + `client.ts`)—never in `localStorage` or `sessionStorage`. On page reload, the frontend calls `POST /api/v1/auth/refresh` (with `credentials: "include"` and `X-CSRF-Token`) to restore the session seamlessly.
+3. **Atomic Refresh Rotation & Reuse Detection**: Every `/api/v1/auth/refresh` atomically marks the presented session hash as `is_revoked=True` and issues a successor in the same `family_id`. Replaying an already-revoked token triggers `TOKEN_REUSE_DETECTED` and revokes the entire `family_id`.
+4. **Password Reset**: Consuming a single-use reset token updates the Argon2id hash and revokes all active sessions for that user.
+
+### MongoDB Collections & Indexes
+
+Initialized idempotently by `MongoAuthRepository.ensure_indexes()` during FastAPI lifespan startup:
+
+| Collection | Purpose | Indexes |
+| --- | --- | --- |
+| `users` | Account identity, Argon2id hash, Google `sub`, role | `uq_users_id` (unique), `uq_users_email` (unique), `uq_users_google_subject` (unique, sparse) |
+| `auth_sessions` | Hashed rotating refresh tokens & session families | `uq_sessions_id` (unique), `uq_sessions_refresh_hash` (unique), `idx_sessions_user_family`, `ttl_sessions_expires_at` (TTL) |
+| `email_verification_tokens` | Single-use SHA-256 hashed verification tokens | `uq_email_verif_token_hash` (unique), `idx_email_verif_user_id`, `ttl_email_verif_expires_at` (TTL) |
+| `password_reset_tokens` | Single-use SHA-256 hashed password-reset tokens | `uq_pwd_reset_token_hash` (unique), `idx_pwd_reset_user_id`, `ttl_pwd_reset_expires_at` (TTL) |
+| `rate_limits` | Multi-instance fixed-window rate-limit buckets | `uq_rate_limits_key` (unique), `ttl_rate_limits_expires_at` (TTL) |
+
+### RBAC Model & Admin Bootstrap
+
+- **Roles**: `SUPPORT_AGENT` (default registration role), `SUPERVISOR`, `SUPER_ADMIN`.
+- **Enforcement**: Every protected endpoint uses `get_current_user`, `require_roles(...)`, or `require_permissions(...)` on the backend. Frontend route guards (`ProtectedRoute`) improve UX only and are never trusted for authorization.
+- **First Super Admin Provisioning**: No public endpoint can create a `SUPER_ADMIN`. Provision the initial administrator via the offline CLI from `apps/api`:
+
+  ```powershell
+  python -m app.cli.bootstrap_admin --email admin@example.com --full-name "Primary Admin"
+  ```
+
+## 4. Architecture Decision Records (ADRs)
 
 ### ADR-001: Native PyMongo Async (`pymongo.AsyncMongoClient`) over Motor
 
-- **Context**: MongoDB's legacy `motor` driver was officially deprecated in May 2025 following GA support for native asynchronous operations inside `pymongo` (`pymongo.AsyncMongoClient`), with Motor reaching End of Life in May 2026.
-- **Decision**: Use `pymongo==4.20.2` with `AsyncMongoClient` behind an abstract `DatabaseClient` interface in `apps/api/app/db/base.py`.
-- **Consequences**: Native `asyncio` execution without `ThreadPoolExecutor` wrapper overhead, full Python 3.13 compatibility, and a single maintained driver package.
+- **Context**: MongoDB's legacy `motor` driver was officially deprecated in May 2025 (EOL May 2026) in favor of PyMongo's native `AsyncMongoClient`.
+- **Decision**: Use `pymongo==4.20.2` with `AsyncMongoClient` (`tz_aware=True`) behind `DatabaseClient` and `AuthRepository`.
 
 ### ADR-002: Standardized API Envelope & Correlation IDs
 
-- **Decision**: Every `/api/v1` response—including validation errors, 404s, and unhandled 500s—returns the `ApiResponse<T>` envelope (`success`, `data`, `error`, `meta.request_id`, `meta.timestamp`, `meta.version`).
-- **Consequences**: Frontend clients (`apps/web/src/lib/api/client.ts`) parse successes and errors uniformly and can correlate any UI error directly with structured JSON backend logs via `X-Request-ID`.
+- Every `/api/v1` response—including auth, validation, 401/403/429, and 500 errors—returns `ApiResponse<T>` (`success`, `data`, `error`, `meta.request_id`, `meta.timestamp`, `meta.version`).
 
-### ADR-003: Reserved Domain Boundaries
+### ADR-003: MongoDB-Backed Rate Limiting
 
-The following domain prefixes are registered under `/api/v1` in Stage 1 and scheduled for progressive implementation:
-
-| Module | Prefix | Target Stage | Scope |
-| --- | --- | --- | --- |
-| `auth` | `/api/v1/auth` | Stage 2 | JWT/RBAC identity verification & tenant policies |
-| `calls` | `/api/v1/calls` | Stage 2 | WebSocket voice streaming & call session orchestration |
-| `translation` | `/api/v1/translation` | Stage 2 | Multilingual STT, translation, and Piper TTS synthesis |
-| `agents` | `/api/v1/agents` | Stage 2 | Autonomous reasoning & escalation guardrails |
-| `customers` | `/api/v1/customers` | Stage 2 | Customer directory & locale context |
-| `tickets` | `/api/v1/tickets` | Stage 2 | Incident lifecycle tracking & handoff state |
-| `resolution` | `/api/v1/resolution` | Stage 3 | Deterministic issue resolution & audit logs |
-| `knowledge` | `/api/v1/knowledge` | Stage 3 | Indexed runbooks & grounded citations |
-| `analytics` | `/api/v1/analytics` | Stage 3 | Operational metrics & latency telemetry |
+- Multi-instance production deployments cannot rely on process-local memory counters. `RateLimiterService` uses atomic MongoDB `$inc` + `upsert` with TTL expiration in `rate_limits`, falling back to `InMemoryAuthRepository` only when MongoDB is unconfigured in isolated tests.

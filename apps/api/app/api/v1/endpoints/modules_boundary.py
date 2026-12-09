@@ -51,5 +51,7 @@ def _create_module_router(descriptor: PlatformModuleDescriptor) -> APIRouter:
 
 
 domain_boundary_routers: list[APIRouter] = [
-    _create_module_router(module) for module in PLATFORM_MODULES
+    _create_module_router(module)
+    for module in PLATFORM_MODULES
+    if module.id != "auth"
 ]

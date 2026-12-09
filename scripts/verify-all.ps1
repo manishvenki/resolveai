@@ -6,10 +6,12 @@ Write-Host "`n[1/5] Checking shared TypeScript contracts..." -ForegroundColor Ye
 npm run typecheck --workspace=@resolveai/shared
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "`n[2/5] Checking frontend TypeScript, ESLint, and Vite build..." -ForegroundColor Yellow
+Write-Host "`n[2/5] Checking frontend TypeScript, ESLint, Vitest, and Vite build..." -ForegroundColor Yellow
 npm run typecheck:web
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 npm run lint:web
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+npm run test:web
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 npm run build:web
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
