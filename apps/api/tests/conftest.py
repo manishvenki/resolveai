@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 
 import pytest
 from app.core.config import Settings
-from app.main import create_app
 from fastapi.testclient import TestClient
+
+# Ensure importing app.main in CI (where no .env file exists) does not fail
+# startup secret validation before isolated test fixtures construct Settings.
+os.environ.setdefault("APP_ENV", "test")
+
+from app.main import create_app  # noqa: E402
 
 
 @pytest.fixture

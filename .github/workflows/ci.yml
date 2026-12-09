@@ -38,6 +38,8 @@ jobs:
         run: mypy app tests
 
       - name: Pytest suite
+        env:
+          APP_ENV: test
         run: pytest -v
 
       - name: Python dependency vulnerability audit
