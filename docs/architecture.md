@@ -66,3 +66,8 @@ Initialized idempotently by `MongoAuthRepository.ensure_indexes()` during FastAP
 ### ADR-003: MongoDB-Backed Rate Limiting
 
 - Multi-instance production deployments cannot rely on process-local memory counters. `RateLimiterService` uses atomic MongoDB `$inc` + `upsert` with TTL expiration in `rate_limits`, falling back to `InMemoryAuthRepository` only when MongoDB is unconfigured in isolated tests.
+
+### ADR-004: Database Startup Resilience & Safe Error Mapping
+
+- `MongoDatabaseManager` tracks `is_ready` separately from `is_connected` so failed startup pings (when `MONGODB_REQUIRED_ON_STARTUP=false`) skip `ensure_indexes()` cleanly and allow `/api/v1/health` to report `"degraded"` / `"unhealthy"` without crashing startup.
+- Unhandled `PyMongoError` exceptions during HTTP requests map globally to `503 SERVICE_UNAVAILABLE` without exposing connection strings or credentials.

@@ -169,6 +169,25 @@ npm audit --audit-level=high
 
 ---
 
+## Stage 2 Live Integration Verification Status
+
+| Area | Classification | Notes |
+| --- | --- | --- |
+| Automated Backend Suite (`ruff`, `mypy`, `pytest` 26/26, `pip-audit`) | **PASSED** | Isolated tests & mocked `AsyncDatabase` repo tests pass with 0 vulnerabilities |
+| Automated Frontend Suite (`tsc`, `eslint`, `vitest` 8/8, `vite build`, `npm audit`) | **PASSED** | All 8 auth UI/routing/session tests pass with 0 vulnerabilities |
+| Live SMTP (`smtp.gmail.com:587` STARTTLS) | **PASSED** | Verification & password-reset emails delivered cleanly to configured test inbox |
+| Live Backend & Vite HTTP/Proxy/CORS | **PASSED** | `/api/v1/health`, `/api/v1/auth/refresh` CORS (`Origin: http://localhost:5173`), Vite `/api` proxy, and `503` `PyMongoError` masking verified |
+| Live Google JWKS Reachability & Invalid Token Rejection | **PASSED** | `https://www.googleapis.com/oauth2/v3/certs` reachable (`200`); invalid ID token rejected (`401`) |
+| Live MongoDB Atlas (`MONGODB_URI`) | **FAILED** | Network reached Atlas cluster, but Atlas rejected credentials with `AtlasError code 8000: bad auth : authentication failed` |
+| Live End-to-End Persistence, RBAC Bootstrap & Google Popup | **BLOCKED** | Blocked on valid MongoDB Atlas DB credentials (for DB persistence & `bootstrap_admin`) and Chrome remote debugging / interactive Google login (`DevToolsActivePort` unavailable) |
+
+### Setup Troubleshooting Notes
+
+- **MongoDB Atlas**: Ensure the database user in Atlas **Database Access** matches `MONGODB_URI` (and URL-encode special characters in passwords) and your IP/subnet is allowed in **Network Access**.
+- **Google OAuth (GIS)**: In Google Cloud Console -> **Credentials** -> OAuth 2.0 Client ID, include `http://localhost:5173` (and your production Vercel URL) under **Authorized JavaScript origins**.
+
+---
+
 ## Development Roadmap
 
 - **Phase 1 / Stage 1 (Complete)**: Monorepo foundation, enterprise design system, FastAPI `/api/v1`, PyMongo Async lifecycle, AI provider contracts, Docker/CI/PaaS setup.

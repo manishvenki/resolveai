@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pymongo.errors import PyMongoError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.logging import request_id_ctx
@@ -225,6 +226,25 @@ def register_exception_handlers(app: FastAPI) -> None:
             status_code=exc.status_code,
             code=code,
             message=detail_msg,
+        )
+
+    @app.exception_handler(PyMongoError)
+    async def handle_pymongo_error(request: Request, exc: PyMongoError) -> JSONResponse:
+        logger.error(
+            "Database operation failed",
+            extra={
+                "extra_fields": {
+                    "error_type": type(exc).__name__,
+                    "path": request.url.path,
+                    "method": request.method,
+                }
+            },
+        )
+        return _envelope_response(
+            request=request,
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            code="SERVICE_UNAVAILABLE",
+            message="Database service is temporarily unavailable.",
         )
 
     @app.exception_handler(Exception)

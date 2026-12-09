@@ -32,5 +32,5 @@ Instead:
 - **No OTP Flows**: Authentication relies solely on Argon2id credentials, single-use signed/hashed email links, and verified Google OAuth.
 - **Backend-Enforced RBAC**: Roles (`SUPER_ADMIN`, `SUPERVISOR`, `SUPPORT_AGENT`) are assigned strictly on the backend; public registration always creates unprivileged `SUPPORT_AGENT` accounts, and initial `SUPER_ADMIN` provisioning requires the offline CLI (`python -m app.cli.bootstrap_admin`).
 - **Distributed Rate Limiting**: Authentication endpoints enforce fixed-window rate limits backed by MongoDB (`rate_limits` collection with TTL cleanup) so limits remain consistent across multiple backend replicas.
-- **Safe Exception Handling & Logging**: Production error responses mask stack traces and internal infrastructure details; logs never emit passwords, JWTs, cookies, or SMTP credentials.
+- **Safe Exception Handling & Logging**: Production error responses mask stack traces and internal infrastructure details; `PyMongoError` failures return `503 SERVICE_UNAVAILABLE` without exposing connection URIs or credentials; logs never emit passwords, JWTs, cookies, or SMTP credentials.
 - **Dependency Hygiene**: Python and Node dependencies are pinned and audited in CI (`pip-audit --local` and `npm audit --audit-level=high`).

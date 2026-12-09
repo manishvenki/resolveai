@@ -222,11 +222,15 @@ class MongoAuthRepository:
     async def update_user_fields(
         self, user_id: str, fields: dict[str, Any]
     ) -> UserRecord | None:
-        safe_fields = {**fields, "updated_at": utc_now()}
+        safe_fields = {k: v for k, v in fields.items() if not (k == "google_subject" and v is None)}
+        safe_fields["updated_at"] = utc_now()
+        update_doc: dict[str, Any] = {"$set": safe_fields}
+        if "google_subject" in fields and fields["google_subject"] is None:
+            update_doc["$unset"] = {"google_subject": ""}
         try:
             doc = await self._users.find_one_and_update(
                 {"id": user_id},
-                {"$set": safe_fields},
+                update_doc,
                 return_document=ReturnDocument.AFTER,
             )
         except DuplicateKeyError as exc:

@@ -82,3 +82,8 @@ Every HTTP response uses the `ApiResponse<T>` JSON envelope:
 ## Correlation Headers
 
 Clients may supply `X-Request-ID`. If omitted, the API generates a UUIDv4 and returns it in both the `X-Request-ID` response header and `meta.request_id`.
+
+## Cross-Origin Cookie & Production Deployment Notes
+
+- Local development (`http://localhost:5173` -> `http://localhost:8000`) is same-site on `localhost`, so `AUTH_COOKIE_SECURE=false` and `AUTH_COOKIE_SAME_SITE=lax` allow `HttpOnly` refresh cookies and double-submit `resolveai_csrf` cookies via `credentials: "include"`.
+- Production deployments across distinct origins (e.g., Vercel frontend + Render backend) must set `AUTH_COOKIE_SECURE=true`, `AUTH_COOKIE_SAME_SITE=none`, `FRONTEND_BASE_URL=https://...`, and explicit `CORS_ORIGINS`.

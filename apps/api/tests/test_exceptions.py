@@ -7,6 +7,7 @@ from app.core.exceptions import NotFoundError
 from app.main import create_app
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
+from pymongo.errors import OperationFailure
 
 
 def test_unknown_route_returns_standard_not_found_envelope(client: TestClient) -> None:
@@ -45,3 +46,21 @@ def test_unhandled_exception_does_not_leak_internals_when_debug_false() -> None:
         assert missing_res.status_code == 404
         assert missing_res.json()["error"]["code"] == "NOT_FOUND"
         assert missing_res.json()["error"]["message"] == "Ticket #42 was not found."
+
+
+def test_pymongo_error_returns_503_without_leaking_details() -> None:
+    app = create_app(Settings(_env_file=None, app_env="test", debug=False))
+    test_router = APIRouter()
+
+    @test_router.get("/db-fail")
+    async def trigger_db_fail() -> None:
+        raise OperationFailure("internal cluster connection failure: internal-host-secret")
+
+    app.include_router(test_router, prefix="/api/v1")
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        res = client.get("/api/v1/db-fail")
+        assert res.status_code == 503
+        body = res.json()
+        assert body["error"]["code"] == "SERVICE_UNAVAILABLE"
+        assert "internal-host-secret" not in body["error"]["message"]

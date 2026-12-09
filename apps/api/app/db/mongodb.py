@@ -25,6 +25,7 @@ class MongoDatabaseManager(DatabaseClient):
         self._settings = settings
         self._client: AsyncMongoClient[dict[str, Any]] | None = None
         self._database: AsyncDatabase[dict[str, Any]] | None = None
+        self._ping_succeeded: bool = False
 
     @property
     def database(self) -> AsyncDatabase[dict[str, Any]]:
@@ -37,6 +38,11 @@ class MongoDatabaseManager(DatabaseClient):
     def is_connected(self) -> bool:
         """Return True when an AsyncMongoClient instance is initialized."""
         return self._client is not None
+
+    @property
+    def is_ready(self) -> bool:
+        """Return True only when AsyncMongoClient is initialized and ping succeeded."""
+        return self._client is not None and self._ping_succeeded
 
     async def connect(self) -> None:
         """Initialize AsyncMongoClient when MONGODB_URI is configured."""
@@ -63,6 +69,7 @@ class MongoDatabaseManager(DatabaseClient):
 
         try:
             await self._client.admin.command("ping")
+            self._ping_succeeded = True
             logger.info(
                 "Connected to MongoDB Atlas",
                 extra={
@@ -73,6 +80,7 @@ class MongoDatabaseManager(DatabaseClient):
                 },
             )
         except PyMongoError as exc:
+            self._ping_succeeded = False
             logger.error(
                 "MongoDB connection ping failed",
                 extra={"extra_fields": {"error_type": type(exc).__name__}},
@@ -87,6 +95,7 @@ class MongoDatabaseManager(DatabaseClient):
             await self._client.close()
             self._client = None
             self._database = None
+            self._ping_succeeded = False
             logger.info("Closed MongoDB AsyncMongoClient connection")
 
     async def health_check(self) -> DatabaseHealth:
@@ -112,6 +121,7 @@ class MongoDatabaseManager(DatabaseClient):
         start = time.perf_counter()
         try:
             await self._client.admin.command("ping")
+            self._ping_succeeded = True
             latency_ms = round((time.perf_counter() - start) * 1000, 2)
             return DatabaseHealth(
                 status="healthy",
@@ -121,6 +131,7 @@ class MongoDatabaseManager(DatabaseClient):
                 detail="Connected",
             )
         except PyMongoError as exc:
+            self._ping_succeeded = False
             latency_ms = round((time.perf_counter() - start) * 1000, 2)
             return DatabaseHealth(
                 status="unhealthy",

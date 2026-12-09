@@ -58,9 +58,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         and db_manager.is_connected
     ):
         mongo_repo = MongoAuthRepository(db_manager.database)
-        await mongo_repo.ensure_indexes()
         app.state.auth_repository = mongo_repo
-        logger.info("Initialized MongoAuthRepository and verified authentication indexes")
+        if db_manager.is_ready:
+            await mongo_repo.ensure_indexes()
+            logger.info("Initialized MongoAuthRepository and verified authentication indexes")
+        else:
+            logger.warning(
+                "MongoAuthRepository bound without index initialization because startup ping failed"
+            )
 
     try:
         yield
