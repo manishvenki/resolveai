@@ -173,13 +173,14 @@ npm audit --audit-level=high
 
 | Area | Classification | Notes |
 | --- | --- | --- |
-| Automated Backend Suite (`ruff`, `mypy`, `pytest` 26/26, `pip-audit`) | **PASSED** | Isolated tests & mocked `AsyncDatabase` repo tests pass with 0 vulnerabilities |
+| Automated Backend Suite (`ruff`, `mypy`, `pytest` 27/27, `pip-audit`) | **PASSED** | Isolated tests & mocked `AsyncDatabase` repo tests pass with 0 vulnerabilities |
 | Automated Frontend Suite (`tsc`, `eslint`, `vitest` 8/8, `vite build`, `npm audit`) | **PASSED** | All 8 auth UI/routing/session tests pass with 0 vulnerabilities |
-| Live SMTP (`smtp.gmail.com:587` STARTTLS) | **PASSED** | Verification & password-reset emails delivered cleanly to configured test inbox |
-| Live Backend & Vite HTTP/Proxy/CORS | **PASSED** | `/api/v1/health`, `/api/v1/auth/refresh` CORS (`Origin: http://localhost:5173`), Vite `/api` proxy, and `503` `PyMongoError` masking verified |
+| Live MongoDB Atlas (`resolveai_dev`) | **PASSED** | Connected (`79.5 ms`), all 5 collections & unique/sparse/TTL indexes created (`users`, `auth_sessions`, `email_verification_tokens`, `password_reset_tokens`, `rate_limits`) |
+| Live Auth Lifecycle & SMTP (`smtp.gmail.com:587` STARTTLS) | **PASSED** | Registration, Argon2id hashing, SHA-256 verification/reset/refresh hashes, email verification, refresh rotation, reuse family revocation, password reset, `logout-all`, and `rate_limits` persistence verified against live Atlas & SMTP |
+| Live Offline `bootstrap_admin` & RBAC Enforcement | **PASSED** | `bootstrap_super_admin` provisioned `SUPER_ADMIN`, blocked duplicate bootstrap, enforced `403` for `SUPPORT_AGENT`, and allowed `SUPER_ADMIN` role assignment against live Atlas |
+| Live Backend & Vite HTTP/Proxy/CORS | **PASSED** | `/api/v1/health` (`healthy`), Vite `/api` proxy, and `POST /api/v1/auth/login` CORS (`Origin: http://localhost:5173`) verified |
 | Live Google JWKS Reachability & Invalid Token Rejection | **PASSED** | `https://www.googleapis.com/oauth2/v3/certs` reachable (`200`); invalid ID token rejected (`401`) |
-| Live MongoDB Atlas (`MONGODB_URI`) | **FAILED** | Network reached Atlas cluster, but Atlas rejected credentials with `AtlasError code 8000: bad auth : authentication failed` |
-| Live End-to-End Persistence, RBAC Bootstrap & Google Popup | **BLOCKED** | Blocked on valid MongoDB Atlas DB credentials (for DB persistence & `bootstrap_admin`) and Chrome remote debugging / interactive Google login (`DevToolsActivePort` unavailable) |
+| Live Chrome Browser UI & Interactive Google OAuth Popup | **BLOCKED** | Chrome remote debugging (`DevToolsActivePort`) unavailable on host (`chrome://inspect/#remote-debugging`) |
 
 ### Setup Troubleshooting Notes
 
