@@ -29,6 +29,16 @@ from app.db.repositories.auth_repository import (
     InMemoryAuthRepository,
     MongoAuthRepository,
 )
+from app.db.repositories.conversation_repository import (
+    ConversationRepository,
+    InMemoryConversationRepository,
+    MongoConversationRepository,
+)
+from app.db.repositories.knowledge_repository import (
+    InMemoryKnowledgeRepository,
+    KnowledgeRepository,
+    MongoKnowledgeRepository,
+)
 from app.services.ai.registry import AIProviderRegistry
 from app.services.auth.email_service import EmailService, SMTPEmailService
 from app.services.auth.google_oauth import GoogleIdentityVerifier, GoogleOAuthVerifier
@@ -78,6 +88,22 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 await mongo_audit.ensure_indexes()
                 logger.info("Initialized MongoAuditRepository and verified audit indexes")
 
+        if not getattr(app.state, "knowledge_repository_override", False):
+            mongo_knowledge = MongoKnowledgeRepository(db_manager.database)
+            app.state.knowledge_repository = mongo_knowledge
+            if db_manager.is_ready:
+                await mongo_knowledge.ensure_indexes()
+                logger.info("Initialized MongoKnowledgeRepository and verified knowledge indexes")
+
+        if not getattr(app.state, "conversation_repository_override", False):
+            mongo_conv = MongoConversationRepository(db_manager.database)
+            app.state.conversation_repository = mongo_conv
+            if db_manager.is_ready:
+                await mongo_conv.ensure_indexes()
+                logger.info(
+                    "Initialized MongoConversationRepository and verified conversation indexes"
+                )
+
     try:
         yield
     finally:
@@ -90,6 +116,9 @@ def create_app(
     *,
     auth_repository: AuthRepository | None = None,
     audit_repository: AuditRepository | None = None,
+    knowledge_repository: KnowledgeRepository | None = None,
+    conversation_repository: ConversationRepository | None = None,
+    ai_registry: AIProviderRegistry | None = None,
     email_service: EmailService | None = None,
     google_verifier: GoogleOAuthVerifier | None = None,
 ) -> FastAPI:
@@ -116,13 +145,17 @@ def create_app(
     app.state.debug = resolved_settings.debug
     app.state.started_at = time.monotonic()
     app.state.db_manager = MongoDatabaseManager(resolved_settings)
-    app.state.ai_registry = AIProviderRegistry(resolved_settings)
+    app.state.ai_registry = ai_registry or AIProviderRegistry(resolved_settings)
     app.state.ws_manager = WebSocketConnectionManager()
 
     app.state.auth_repository_override = auth_repository is not None
     app.state.auth_repository = auth_repository or InMemoryAuthRepository()
     app.state.audit_repository_override = audit_repository is not None
     app.state.audit_repository = audit_repository or InMemoryAuditRepository()
+    app.state.knowledge_repository_override = knowledge_repository is not None
+    app.state.knowledge_repository = knowledge_repository or InMemoryKnowledgeRepository()
+    app.state.conversation_repository_override = conversation_repository is not None
+    app.state.conversation_repository = conversation_repository or InMemoryConversationRepository()
     app.state.password_service = PasswordService(resolved_settings)
     app.state.token_service = TokenService(resolved_settings)
     app.state.email_service = email_service or SMTPEmailService(resolved_settings)

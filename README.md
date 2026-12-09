@@ -194,7 +194,23 @@ npm audit --audit-level=high
 - **Phase 1 / Stage 1 (Complete)**: Monorepo foundation, enterprise design system, FastAPI `/api/v1`, PyMongo Async lifecycle, AI provider contracts, Docker/CI/PaaS setup.
 - **Phase 1 / Stage 2 (Complete)**: Argon2id registration/login, single-use email verification & password-reset links, Google OAuth verification, rotating HttpOnly refresh sessions with reuse detection, CSRF protection, distributed rate limiting, RBAC, and auth UI.
 - **Phase 1 / Stage 3 (Complete)**: Centralized RBAC permission matrix (`SUPER_ADMIN`, `SUPERVISOR`, `SUPPORT_AGENT`), admin user directory with server-side pagination/filtering, user lifecycle controls (`active`, `suspended`, `deactivated`), last-active-`SUPER_ADMIN` safeguards, session administration, persistent `security_audit_logs`, and real MongoDB `$facet` overview aggregations.
-- **Stage 4 (Next)**: Real-time WebSocket voice streaming, Groq Whisper STT, Gemini reasoning pipeline, Piper TTS synthesis, customer/ticket/knowledge workflows, and operational analytics.
+- **Voice Intelligence, Multilingual AI & Issue Resolution — Master Prompt 2 (Complete)**: Turn-based Groq Whisper STT, local neural Piper TTS (`en_US-lessac-medium` verified locally; `hi`/`ta`/`kn`/`ml`/`te` voice downloads via `python -m app.cli.download_piper_voice`), Gemini structured conversation engine, Knowledge Base CRUD & weighted MongoDB `$text`/lexical RAG retrieval, autonomous issue resolution workflows (`NEW`..`CLOSED`), persistent human escalation records, and authenticated WebSocket `/api/v1/ws/voice/{conversation_id}` channel.
+- **Final Stage (Next)**: Human Support Operations workspace, agent ticket/escalation queue management, final product integration, and repository cleanup.
+
+---
+
+### AI Provider & Voice Setup
+
+- **Gemini (`GEMINI_API_KEY`, `GEMINI_MODEL`)**: Configured in `apps/api/.env` (backend-only, passed via `x-goog-api-key` header, never exposed to `VITE_*` variables).
+- **Groq Whisper (`GROQ_API_KEY`, `GROQ_WHISPER_MODEL`)**: Turn-based audio upload transcription supporting WAV, WebM, OGG, MP3, MP4, and FLAC within `VOICE_MAX_AUDIO_SIZE_MB` (default 10 MB) and `VOICE_MAX_DURATION_SECONDS` (default 120s).
+- **Piper TTS (`PIPER_MODELS_DIR`, `PIPER_VOICE_MODEL_PATH`, `PIPER_EXECUTABLE_PATH`)**: Runs locally via installed `piper-tts` (`PiperVoice`) using ONNX models in gitignored `apps/api/models/`. Download models per language via:
+
+```powershell
+cd apps\api
+..\..\.venv\Scripts\python.exe -m app.cli.download_piper_voice --language en
+```
+
+> Only languages with downloaded ONNX files report `tts_supported: true` from `GET /api/v1/voice/languages`; other enabled languages fall back cleanly to Whisper STT + Gemini localized text responses.
 
 ---
 

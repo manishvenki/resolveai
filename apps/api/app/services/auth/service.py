@@ -183,9 +183,7 @@ class AuthService:
         if user is None or not user.is_active or user.is_email_verified:
             return generic_message
 
-        raw_token = await self._verification.issue_token(
-            user_id=user.id, kind="email_verification"
-        )
+        raw_token = await self._verification.issue_token(user_id=user.id, kind="email_verification")
         verification_url = self._verification.build_action_url(
             kind="email_verification", raw_token=raw_token
         )
@@ -449,9 +447,7 @@ class AuthService:
             new_raw_refresh,
         )
 
-    async def logout(
-        self, raw_refresh_token: str | None, *, ip_address: str | None = None
-    ) -> None:
+    async def logout(self, raw_refresh_token: str | None, *, ip_address: str | None = None) -> None:
         """Revoke the current refresh session if present."""
         if raw_refresh_token:
             revoked = await self._sessions.revoke_by_token(raw_refresh_token, reason="user_logout")
@@ -489,12 +485,8 @@ class AuthService:
         if user is None or not user.is_active or not user.is_email_verified:
             return generic_message
 
-        raw_token = await self._verification.issue_token(
-            user_id=user.id, kind="password_reset"
-        )
-        reset_url = self._verification.build_action_url(
-            kind="password_reset", raw_token=raw_token
-        )
+        raw_token = await self._verification.issue_token(user_id=user.id, kind="password_reset")
+        reset_url = self._verification.build_action_url(kind="password_reset", raw_token=raw_token)
         await self._email.send_password_reset_email(
             to_email=user.email,
             full_name=user.full_name,
@@ -535,9 +527,7 @@ class AuthService:
 
         new_hash = self._passwords.hash_password(payload.new_password)
         await self._repository.update_user_fields(user.id, {"password_hash": new_hash})
-        revoked_count = await self._sessions.revoke_all_for_user(
-            user.id, reason="password_reset"
-        )
+        revoked_count = await self._sessions.revoke_all_for_user(user.id, reason="password_reset")
         await self._record_audit(
             event_type="auth.password_reset.completed",
             outcome="success",

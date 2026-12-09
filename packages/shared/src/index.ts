@@ -99,6 +99,11 @@ export type Permission =
   | "tickets:assign"
   | "customers:read"
   | "knowledge:read"
+  | "knowledge:write"
+  | "conversations:read"
+  | "conversations:write"
+  | "escalations:read"
+  | "escalations:manage"
   | "agents:read"
   | "agents:manage"
   | "analytics:read"
@@ -216,4 +221,202 @@ export interface SystemRbacPayload {
   roles: string[];
   permissions: string[];
   role_permission_matrix: Record<string, string[]>;
+}
+
+// =============================================================================
+// Voice Intelligence, Multilingual AI, Knowledge Base & Resolution Contracts
+// =============================================================================
+
+export type ResolutionStatus =
+  | "NEW"
+  | "UNDERSTANDING"
+  | "INVESTIGATING"
+  | "AWAITING_CUSTOMER"
+  | "RESOLUTION_PROPOSED"
+  | "RESOLVED"
+  | "ESCALATED"
+  | "CLOSED";
+
+export type ConversationMessageType =
+  | "USER_TEXT"
+  | "USER_AUDIO_TRANSCRIPTION"
+  | "AI_TEXT"
+  | "AI_AUDIO_RESPONSE"
+  | "SYSTEM_EVENT";
+
+export type ConversationStatus = "active" | "ended";
+export type KnowledgeArticleStatus = "draft" | "published" | "archived";
+export type EscalationPriority = "low" | "medium" | "high" | "urgent";
+export type EscalationStatus = "open" | "in_review" | "resolved";
+
+export interface LanguageCapabilityPublic {
+  code: string;
+  name: string;
+  native_name: string;
+  bcp47_tag: string;
+  stt_supported: boolean;
+  llm_supported: boolean;
+  tts_supported: boolean;
+  tts_voice_id: string | null;
+  notes: string | null;
+}
+
+export interface TranscriptionPayload {
+  provider_id: string;
+  text: string;
+  detected_language: string | null;
+  duration_seconds: number | null;
+  confidence: number | null;
+  mode: "turn_based";
+}
+
+export interface KnowledgeArticlePublic {
+  id: string;
+  title: string;
+  category: string;
+  description: string;
+  content: string;
+  keywords: string[];
+  language: string;
+  status: KnowledgeArticleStatus;
+  version: number;
+  created_by: string;
+  updated_by: string;
+  published_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PaginatedKnowledgePayload {
+  items: KnowledgeArticlePublic[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface RetrievedKnowledgeSnippet {
+  article_id: string;
+  title: string;
+  category: string;
+  language: string;
+  relevance_score: number;
+  excerpt: string;
+}
+
+export interface ConversationPublic {
+  id: string;
+  user_id: string;
+  session_id: string;
+  language: string;
+  status: ConversationStatus;
+  resolution_status: ResolutionStatus;
+  issue_category: string | null;
+  intent_id: string | null;
+  attempted_steps: string[];
+  referenced_article_ids: string[];
+  escalation_id: string | null;
+  summary: string | null;
+  message_count: number;
+  created_at: string;
+  updated_at: string;
+  ended_at: string | null;
+}
+
+export interface ConversationMessagePublic {
+  id: string;
+  conversation_id: string;
+  user_id: string;
+  message_type: ConversationMessageType;
+  sender_role: "customer" | "assistant" | "system";
+  content: string;
+  language: string;
+  detected_language: string | null;
+  transcript_confidence: number | null;
+  intent: string | null;
+  confidence: number | null;
+  referenced_article_ids: string[];
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface IssueResolutionPublic {
+  id: string;
+  conversation_id: string;
+  user_id: string;
+  category: string;
+  intent_id: string;
+  status: ResolutionStatus;
+  collected_entities: Record<string, string>;
+  attempted_steps: string[];
+  knowledge_article_ids: string[];
+  resolution_summary: string | null;
+  confirmed_by_customer: boolean;
+  created_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+}
+
+export interface EscalationPublic {
+  id: string;
+  conversation_id: string;
+  issue_id: string | null;
+  user_id: string;
+  issue_category: string;
+  summary: string;
+  original_customer_messages: string[];
+  ai_responses: string[];
+  attempted_steps: string[];
+  knowledge_article_ids: string[];
+  reason: string;
+  priority: EscalationPriority;
+  status: EscalationStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PaginatedConversationsPayload {
+  items: ConversationPublic[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface ConversationDetailPayload {
+  conversation: ConversationPublic;
+  messages: ConversationMessagePublic[];
+  issue: IssueResolutionPublic | null;
+  escalation: EscalationPublic | null;
+}
+
+export interface ConversationTurnPayload {
+  conversation: ConversationPublic;
+  customer_message: ConversationMessagePublic;
+  assistant_message: ConversationMessagePublic;
+  issue: IssueResolutionPublic;
+  escalation: EscalationPublic | null;
+  retrieved_knowledge: RetrievedKnowledgeSnippet[];
+  suggested_next_action: string | null;
+}
+
+export interface VoiceTurnPayload {
+  transcription: TranscriptionPayload;
+  turn: ConversationTurnPayload;
+}
+
+export interface PaginatedIssuesPayload {
+  items: IssueResolutionPublic[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface PaginatedEscalationsPayload {
+  items: EscalationPublic[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
 }

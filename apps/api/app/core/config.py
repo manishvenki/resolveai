@@ -92,12 +92,22 @@ class Settings(BaseSettings):
     rate_limit_login_max_requests: int = Field(default=10, ge=1, le=500)
     rate_limit_sensitive_max_requests: int = Field(default=5, ge=1, le=500)
 
-    # Backend-only AI Provider Configuration (Stage 3+ execution)
+    # Backend-only AI Provider & Voice Configuration
     gemini_api_key: SecretStr | None = Field(default=None)
-    gemini_model: str = Field(default="gemini-2.5-flash")
+    gemini_model: str = Field(default="gemini-3.5-flash-lite")
     groq_api_key: SecretStr | None = Field(default=None)
     groq_whisper_model: str = Field(default="whisper-large-v3-turbo")
+    piper_executable_path: str | None = Field(default=None)
     piper_voice_model_path: str = Field(default="./models/en_US-lessac-medium.onnx")
+    piper_models_dir: str = Field(default="./models")
+    voice_max_audio_size_mb: int = Field(default=10, ge=1, le=25)
+    voice_max_duration_seconds: int = Field(default=120, ge=5, le=600)
+    voice_supported_languages: list[str] = Field(
+        default_factory=lambda: ["en", "hi", "ta", "kn", "ml", "te"]
+    )
+    voice_rate_limit_max_requests: int = Field(default=30, ge=1, le=500)
+    ai_request_timeout_seconds: int = Field(default=30, ge=5, le=120)
+    ai_max_conversation_history: int = Field(default=12, ge=2, le=50)
 
     @field_validator("api_v1_prefix")
     @classmethod
@@ -180,11 +190,32 @@ class Settings(BaseSettings):
             return None
         return value
 
+    @field_validator("voice_supported_languages", mode="before")
+    @classmethod
+    def parse_supported_languages(cls, value: object) -> list[str]:
+        """Parse supported language codes from JSON array or comma-separated string."""
+        if value is None:
+            return ["en", "hi", "ta", "kn", "ml", "te"]
+        if isinstance(value, str):
+            raw = value.strip()
+            if not raw:
+                return ["en"]
+            if raw.startswith("["):
+                parsed = json.loads(raw)
+                if not isinstance(parsed, list):
+                    raise ValueError("VOICE_SUPPORTED_LANGUAGES JSON must be a list of codes")
+                return [str(item).strip().lower() for item in parsed if str(item).strip()]
+            return [item.strip().lower() for item in raw.split(",") if item.strip()]
+        if isinstance(value, list):
+            return [str(item).strip().lower() for item in value if str(item).strip()]
+        raise ValueError("VOICE_SUPPORTED_LANGUAGES must be a list or comma-separated string")
+
     @field_validator(
         "google_client_id",
         "smtp_host",
         "smtp_username",
         "smtp_from_email",
+        "piper_executable_path",
         mode="before",
     )
     @classmethod

@@ -266,9 +266,7 @@ def test_login_refresh_rotation_reuse_detection_and_logout() -> None:
         assert first_csrf_cookie is not None
 
         # Protected /auth/me works
-        me_res = client.get(
-            "/api/v1/auth/me", headers={"Authorization": f"Bearer {access_token}"}
-        )
+        me_res = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {access_token}"})
         assert me_res.status_code == 200
         assert me_res.json()["data"]["role"] == "SUPPORT_AGENT"
 
@@ -359,9 +357,7 @@ def test_login_refresh_rotation_reuse_detection_and_logout() -> None:
         assert user is not None
         asyncio.run(repo.update_user_fields(user.id, {"is_active": False}))
 
-        disabled_me = client.get(
-            "/api/v1/auth/me", headers={"Authorization": f"Bearer {token3}"}
-        )
+        disabled_me = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token3}"})
         assert disabled_me.status_code == 403
         disabled_login = client.post(
             "/api/v1/auth/login",
@@ -567,9 +563,7 @@ def test_rbac_enforcement_and_privilege_escalation_prevention() -> None:
 
         admin_record = asyncio.run(repo.get_user_by_email("admin@resolveai.io"))
         assert admin_record is not None
-        asyncio.run(
-            repo.update_user_fields(admin_record.id, {"role": UserRole.SUPER_ADMIN.value})
-        )
+        asyncio.run(repo.update_user_fields(admin_record.id, {"role": UserRole.SUPER_ADMIN.value}))
 
         # Agent cannot access admin endpoints
         agent_login = client.post(

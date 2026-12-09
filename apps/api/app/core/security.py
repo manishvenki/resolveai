@@ -29,7 +29,9 @@ class Permission(StrEnum):
     PROFILE_READ = "profile:read"
     PROFILE_WRITE = "profile:write"
 
-    # Support operations (Stage 4+ product modules + current operational scope)
+    # Support operations & Voice AI
+    CONVERSATIONS_READ = "conversations:read"
+    CONVERSATIONS_WRITE = "conversations:write"
     CALLS_READ = "calls:read"
     CALLS_WRITE = "calls:write"
     CALLS_MONITOR = "calls:monitor"
@@ -38,6 +40,9 @@ class Permission(StrEnum):
     TICKETS_ASSIGN = "tickets:assign"
     CUSTOMERS_READ = "customers:read"
     KNOWLEDGE_READ = "knowledge:read"
+    KNOWLEDGE_WRITE = "knowledge:write"
+    ESCALATIONS_READ = "escalations:read"
+    ESCALATIONS_MANAGE = "escalations:manage"
     AGENTS_READ = "agents:read"
     AGENTS_MANAGE = "agents:manage"
     ANALYTICS_READ = "analytics:read"
@@ -66,6 +71,8 @@ _AGENT_PERMISSIONS: frozenset[Permission] = frozenset(
     {
         Permission.PROFILE_READ,
         Permission.PROFILE_WRITE,
+        Permission.CONVERSATIONS_READ,
+        Permission.CONVERSATIONS_WRITE,
         Permission.CALLS_READ,
         Permission.CALLS_WRITE,
         Permission.TICKETS_READ,
@@ -79,6 +86,9 @@ _SUPERVISOR_PERMISSIONS: frozenset[Permission] = _AGENT_PERMISSIONS | frozenset(
     {
         Permission.CALLS_MONITOR,
         Permission.TICKETS_ASSIGN,
+        Permission.KNOWLEDGE_WRITE,
+        Permission.ESCALATIONS_READ,
+        Permission.ESCALATIONS_MANAGE,
         Permission.AGENTS_READ,
         Permission.AGENTS_MANAGE,
         Permission.ANALYTICS_READ,
@@ -122,8 +132,7 @@ def get_permissions_for_role(role: UserRole | str) -> frozenset[Permission]:
 def get_role_permission_matrix() -> dict[str, list[str]]:
     """Return a sorted serializable mapping of every role to its granted permissions."""
     return {
-        role.value: sorted(perm.value for perm in perms)
-        for role, perms in ROLE_PERMISSIONS.items()
+        role.value: sorted(perm.value for perm in perms) for role, perms in ROLE_PERMISSIONS.items()
     }
 
 
@@ -165,12 +174,8 @@ def validate_csrf_for_cookie_request(request: Request, settings: Settings) -> No
             )
     elif referer_header:
         referer_origin = _extract_origin(referer_header)
-        if referer_origin is None or (
-            allowed_origins and referer_origin not in allowed_origins
-        ):
-            raise ForbiddenError(
-                "Cross-origin referer rejected.", code="CSRF_ORIGIN_INVALID"
-            )
+        if referer_origin is None or (allowed_origins and referer_origin not in allowed_origins):
+            raise ForbiddenError("Cross-origin referer rejected.", code="CSRF_ORIGIN_INVALID")
 
     refresh_cookie = request.cookies.get(settings.auth_cookie_name)
     if refresh_cookie:

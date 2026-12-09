@@ -5,6 +5,11 @@ import { AppShell } from "@/components/layout/AppShell";
 import { AuditLogsPage } from "@/features/admin/AuditLogsPage";
 import { UserManagementPage } from "@/features/admin/UserManagementPage";
 import { ModuleBoundaryPage } from "@/features/architecture/ModuleBoundaryPage";
+import { ConversationDetailPage } from "@/features/conversations/ConversationDetailPage";
+import { ConversationsPage } from "@/features/conversations/ConversationsPage";
+import { IssuesEscalationsPage } from "@/features/issues/IssuesEscalationsPage";
+import { KnowledgeBasePage } from "@/features/knowledge/KnowledgeBasePage";
+import { VoiceSupportPage } from "@/features/voice/VoiceSupportPage";
 import { AuthProvider } from "@/features/auth/AuthContext";
 import { ProtectedRoute, PublicOnlyRoute } from "@/features/auth/RouteGuards";
 import { AuthCallbackPage } from "@/features/auth/pages/AuthCallbackPage";
@@ -71,6 +76,46 @@ export function AppRoutes() {
         <Route path="/environment" element={<EnvironmentPage />} />
         <Route path="/modules/:moduleId" element={<ModuleBoundaryPage />} />
         <Route path="/unauthorized" element={<UnauthorizedPage />} />
+        <Route
+          path="/voice"
+          element={
+            <ProtectedRoute allowedPermissions={["conversations:read"]}>
+              <VoiceSupportPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/conversations"
+          element={
+            <ProtectedRoute allowedPermissions={["conversations:read"]}>
+              <ConversationsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/conversations/:conversationId"
+          element={
+            <ProtectedRoute allowedPermissions={["conversations:read"]}>
+              <ConversationDetailPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/knowledge"
+          element={
+            <ProtectedRoute allowedPermissions={["knowledge:read"]}>
+              <KnowledgeBasePage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/escalations"
+          element={
+            <ProtectedRoute allowedPermissions={["conversations:read"]}>
+              <IssuesEscalationsPage />
+            </ProtectedRoute>
+          }
+        />
         <Route
           path="/admin/users"
           element={

@@ -17,6 +17,7 @@ dependencies = [
   "dnspython==2.9.2",
   "python-dotenv==1.2.4",
   "httpx==0.28.1",
+  "python-multipart==0.0.34",
   "websockets==15.0.1",
   "argon2-cffi==25.1.0",
   "PyJWT[crypto]==2.15.1",

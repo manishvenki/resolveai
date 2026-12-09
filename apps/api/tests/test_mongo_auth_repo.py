@@ -7,6 +7,8 @@ from typing import Any
 
 from app.db.repositories.audit_repository import MongoAuditRepository
 from app.db.repositories.auth_repository import MongoAuthRepository
+from app.db.repositories.conversation_repository import MongoConversationRepository
+from app.db.repositories.knowledge_repository import MongoKnowledgeRepository
 from app.models.audit import AuditEventRecord
 from app.models.user import AuthSessionRecord, SecurityTokenRecord
 
@@ -154,8 +156,7 @@ async def test_mongo_audit_repository_creates_expected_indexes_and_appends() -> 
     await audit_repo.ensure_indexes()
 
     audit_idx = {
-        idx.document["name"]: idx.document
-        for idx in fake_db["security_audit_logs"].indexes_created
+        idx.document["name"]: idx.document for idx in fake_db["security_audit_logs"].indexes_created
     }
     assert audit_idx["uq_audit_id"]["unique"] is True
     assert "idx_audit_created_at" in audit_idx
@@ -174,3 +175,39 @@ async def test_mongo_audit_repository_creates_expected_indexes_and_appends() -> 
     await audit_repo.append_event(record)
     assert len(fake_db["security_audit_logs"].docs) == 1
     assert fake_db["security_audit_logs"].docs[0]["id"] == "evt-1"
+
+
+async def test_mongo_knowledge_and_conversation_repositories_create_expected_indexes() -> None:
+    fake_db = _FakeAsyncDatabase()
+    kb_repo = MongoKnowledgeRepository(fake_db)  # type: ignore[arg-type]
+    conv_repo = MongoConversationRepository(fake_db)  # type: ignore[arg-type]
+
+    await kb_repo.ensure_indexes()
+    await conv_repo.ensure_indexes()
+
+    kb_idx = {
+        idx.document["name"]: idx.document for idx in fake_db["knowledge_articles"].indexes_created
+    }
+    assert kb_idx["uq_knowledge_id"]["unique"] is True
+    assert kb_idx["txt_knowledge_search"]["default_language"] == "none"
+
+    conv_idx = {
+        idx.document["name"]: idx.document for idx in fake_db["conversations"].indexes_created
+    }
+    assert conv_idx["uq_conversations_id"]["unique"] is True
+    assert "idx_conversations_user_created" in conv_idx
+
+    msg_idx = {
+        idx.document["name"]: idx.document
+        for idx in fake_db["conversation_messages"].indexes_created
+    }
+    assert msg_idx["uq_conv_messages_id"]["unique"] is True
+
+    issue_idx = {
+        idx.document["name"]: idx.document for idx in fake_db["issue_resolutions"].indexes_created
+    }
+    assert issue_idx["uq_issues_conv"]["unique"] is True
+
+    esc_idx = {idx.document["name"]: idx.document for idx in fake_db["escalations"].indexes_created}
+    assert esc_idx["uq_escalations_id"]["unique"] is True
+    assert "idx_escalations_status_priority" in esc_idx

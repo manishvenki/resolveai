@@ -372,9 +372,7 @@ class MongoAuthRepository:
             UserRecord.model_validate({k: v for k, v in d.items() if k != "_id"}) for d in docs
         ], total
 
-    async def update_user_fields(
-        self, user_id: str, fields: dict[str, Any]
-    ) -> UserRecord | None:
+    async def update_user_fields(self, user_id: str, fields: dict[str, Any]) -> UserRecord | None:
         safe_fields = {k: v for k, v in fields.items() if not (k == "google_subject" and v is None)}
         safe_fields["updated_at"] = utc_now()
         update_doc: dict[str, Any] = {"$set": safe_fields}
@@ -400,10 +398,14 @@ class MongoAuthRepository:
         previous_is_active: bool,
     ) -> UserRecord | None:
         """Apply a role/status update while guaranteeing >=1 active SUPER_ADMIN remains."""
-        reduces_super_admin = previous_role == UserRole.SUPER_ADMIN and previous_is_active and (
-            fields.get("role", previous_role.value) != UserRole.SUPER_ADMIN.value
-            or fields.get("is_active", previous_is_active) is False
-            or fields.get("status", previous_status) != "active"
+        reduces_super_admin = (
+            previous_role == UserRole.SUPER_ADMIN
+            and previous_is_active
+            and (
+                fields.get("role", previous_role.value) != UserRole.SUPER_ADMIN.value
+                or fields.get("is_active", previous_is_active) is False
+                or fields.get("status", previous_status) != "active"
+            )
         )
         if reduces_super_admin and await self.count_active_users_by_role(UserRole.SUPER_ADMIN) <= 1:
             raise ConflictError(
@@ -777,9 +779,7 @@ class InMemoryAuthRepository:
         self._users[user_id] = updated
         return updated.model_copy(deep=True)
 
-    async def update_user_fields(
-        self, user_id: str, fields: dict[str, Any]
-    ) -> UserRecord | None:
+    async def update_user_fields(self, user_id: str, fields: dict[str, Any]) -> UserRecord | None:
         async with self._lock:
             return self._apply_user_update_unlocked(user_id, fields)
 
@@ -793,10 +793,14 @@ class InMemoryAuthRepository:
         previous_is_active: bool,
     ) -> UserRecord | None:
         async with self._lock:
-            reduces_super_admin = previous_role == UserRole.SUPER_ADMIN and previous_is_active and (
-                fields.get("role", previous_role.value) != UserRole.SUPER_ADMIN.value
-                or fields.get("is_active", previous_is_active) is False
-                or fields.get("status", previous_status) != "active"
+            reduces_super_admin = (
+                previous_role == UserRole.SUPER_ADMIN
+                and previous_is_active
+                and (
+                    fields.get("role", previous_role.value) != UserRole.SUPER_ADMIN.value
+                    or fields.get("is_active", previous_is_active) is False
+                    or fields.get("status", previous_status) != "active"
+                )
             )
             if reduces_super_admin:
                 active_admins = sum(

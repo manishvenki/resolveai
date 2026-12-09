@@ -42,6 +42,18 @@ Initialized idempotently by `MongoAuthRepository.ensure_indexes()` during FastAP
 | `password_reset_tokens` | Single-use SHA-256 hashed password-reset tokens | `uq_pwd_reset_token_hash` (unique), `idx_pwd_reset_user_id`, `ttl_pwd_reset_expires_at` (TTL) |
 | `rate_limits` | Multi-instance fixed-window rate-limit buckets | `uq_rate_limits_key` (unique), `ttl_rate_limits_expires_at` (TTL) |
 | `security_audit_logs` | Append-only redacted security & admin audit trail | `uq_audit_id` (unique), `idx_audit_created_at`, `idx_audit_event_created`, `idx_audit_actor_created`, `idx_audit_outcome_created` |
+| `knowledge_articles` | Published/draft/archived KB runbooks | `uq_knowledge_id` (unique), `idx_knowledge_status_lang_updated`, `idx_knowledge_category_status`, `txt_knowledge_search` (`$text`, `default_language="none"`) |
+| `conversations` | Voice/text support sessions & issue state | `uq_conversations_id` (unique), `idx_conversations_user_created`, `idx_conversations_status_updated` |
+| `conversation_messages` | Turn history (`USER_TEXT`, `USER_AUDIO_TRANSCRIPTION`, `AI_TEXT`, `SYSTEM_EVENT`; no raw audio) | `uq_conv_messages_id` (unique), `idx_conv_messages_conv_created` |
+| `issue_resolutions` | 1:1 autonomous resolution workflow tracking (`NEW`..`CLOSED`) | `uq_issues_id` (unique), `uq_issues_conv` (unique), `idx_issues_user_status` |
+| `escalations` | Persistent human handoff queue records | `uq_escalations_id` (unique), `idx_escalations_conv`, `idx_escalations_status_priority` |
+
+## 5. Voice, RAG & Issue Resolution Pipeline
+
+1. **Audio Turn Processing**: Client uploads recorded WebM/WAV audio via `POST /api/v1/conversations/{id}/voice-turn` (or `/api/v1/voice/transcribe`). `VoiceService` enforces size/MIME/duration limits, transcribes via `GroqWhisperSTTProvider` (explicitly turn-based, non-streaming), and avoids persisting raw audio blobs.
+2. **RAG Retrieval (`KnowledgeRetriever`)**: Searches published KB articles matching the target language (with English fallback) using MongoDB weighted `$text` scoring (`txt_knowledge_search`) plus lexical token fallback. Snippets are wrapped inside `<knowledge_context>` untrusted-data boundaries.
+3. **Structured Gemini Inference (`AIConversationEngine`)**: Enforces target language (keeping IDs/error codes verbatim), validates JSON output against `StructuredAIOutput`, drops unverified/hallucinated `cited_article_ids`, coerces premature AI `RESOLVED` statuses to `RESOLUTION_PROPOSED`, and escalates automatically on low confidence (`< 0.45`), repeated unresolved turns, high-risk billing/account triggers, or explicit human requests.
+4. **Realtime Events**: Authenticated clients subscribe to `/api/v1/ws/voice/{conversation_id}` (ownership validated) for correlated progress frames (`conversation.started`, `audio.processing`, `transcription.completed`, `ai.response.started`, `ai.response.completed`, `resolution.updated`, `escalation.created`, `conversation.ended`).
 
 ### Stage 3 RBAC Permission Matrix
 

@@ -456,8 +456,7 @@ async def test_session_admin_own_revocation_and_audit_trail() -> None:
         failures = client.get("/api/v1/admin/audit-logs?outcome=failure", headers=admin_headers)
         assert failures.status_code == 200
         assert any(
-            item["event_type"] == "auth.login.failure"
-            for item in failures.json()["data"]["items"]
+            item["event_type"] == "auth.login.failure" for item in failures.json()["data"]["items"]
         )
 
         # Verify date range filtering works safely

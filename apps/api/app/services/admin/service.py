@@ -69,9 +69,7 @@ class AdminService:
                     ip_address=ip_address,
                     metadata={"action": "list_users", "requested_role": role.value},
                 )
-                raise ForbiddenError(
-                    "Supervisors may only inspect SUPPORT_AGENT user records."
-                )
+                raise ForbiddenError("Supervisors may only inspect SUPPORT_AGENT user records.")
             allowed_roles = {UserRole.SUPPORT_AGENT}
 
         records, total = await self._repository.query_users(
@@ -120,9 +118,7 @@ class AdminService:
             target.id, include_revoked=True, limit=25
         )
         now = utc_now()
-        active_count = sum(
-            1 for s in sessions if not s.is_revoked and s.expires_at > now
-        )
+        active_count = sum(1 for s in sessions if not s.is_revoked and s.expires_at > now)
         summaries = [
             SessionSummary(
                 id=s.id,
@@ -277,9 +273,7 @@ class AdminService:
         """Activate, suspend, or deactivate an account with safeguards and immediate revocation."""
         actor_perms = get_permissions_for_role(actor.role)
         required_perm = (
-            Permission.USERS_ACTIVATE
-            if payload.status == "active"
-            else Permission.USERS_SUSPEND
+            Permission.USERS_ACTIVATE if payload.status == "active" else Permission.USERS_SUSPEND
         )
         if required_perm not in actor_perms:
             raise ForbiddenError("Insufficient permissions to change account status.")

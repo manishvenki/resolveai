@@ -14,6 +14,8 @@ from app.core.security import Permission, UserRole, get_permissions_for_role
 from app.db.mongodb import MongoDatabaseManager
 from app.db.repositories.audit_repository import AuditRepository
 from app.db.repositories.auth_repository import AuthRepository
+from app.db.repositories.conversation_repository import ConversationRepository
+from app.db.repositories.knowledge_repository import KnowledgeRepository
 from app.models.user import UserRecord
 from app.services.admin.service import AdminService
 from app.services.ai.registry import AIProviderRegistry
@@ -26,7 +28,13 @@ from app.services.auth.service import AuthService
 from app.services.auth.session import SessionService
 from app.services.auth.tokens import TokenService
 from app.services.auth.verification import VerificationService
+from app.services.conversations.ai_engine import AIConversationEngine
+from app.services.conversations.service import ConversationService
+from app.services.knowledge.rag import KnowledgeRetriever
+from app.services.knowledge.service import KnowledgeService
 from app.services.realtime.ws_manager import WebSocketConnectionManager
+from app.services.resolution.service import IssueResolutionService
+from app.services.voice.service import VoiceService
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -64,6 +72,18 @@ def get_auth_repository(request: Request) -> AuthRepository:
 def get_audit_repository(request: Request) -> AuditRepository:
     """Return the active AuditRepository (MongoDB Atlas or isolated test repository)."""
     repo: AuditRepository = request.app.state.audit_repository
+    return repo
+
+
+def get_knowledge_repository(request: Request) -> KnowledgeRepository:
+    """Return the active KnowledgeRepository."""
+    repo: KnowledgeRepository = request.app.state.knowledge_repository
+    return repo
+
+
+def get_conversation_repository(request: Request) -> ConversationRepository:
+    """Return the active ConversationRepository."""
+    repo: ConversationRepository = request.app.state.conversation_repository
     return repo
 
 
@@ -140,6 +160,47 @@ def get_admin_service(request: Request) -> AdminService:
     )
 
 
+def get_voice_service(request: Request) -> VoiceService:
+    """Construct VoiceService with configured settings and AIProviderRegistry."""
+    return VoiceService(
+        settings=get_app_settings(request),
+        registry=get_ai_registry(request),
+    )
+
+
+def get_knowledge_service(request: Request) -> KnowledgeService:
+    """Construct KnowledgeService wired with KnowledgeRepository and AuditService."""
+    return KnowledgeService(
+        repository=get_knowledge_repository(request),
+        audit_service=get_audit_service(request),
+    )
+
+
+def get_issue_resolution_service(request: Request) -> IssueResolutionService:
+    """Construct IssueResolutionService wired with ConversationRepository and AuditService."""
+    return IssueResolutionService(
+        repository=get_conversation_repository(request),
+        audit_service=get_audit_service(request),
+    )
+
+
+def get_conversation_service(request: Request) -> ConversationService:
+    """Construct ConversationService orchestrating RAG, AI engine, resolution, and WS."""
+    settings = get_app_settings(request)
+    registry = get_ai_registry(request)
+    conv_repo = get_conversation_repository(request)
+    audit = get_audit_service(request)
+    return ConversationService(
+        repository=conv_repo,
+        retriever=KnowledgeRetriever(get_knowledge_repository(request)),
+        ai_engine=AIConversationEngine(settings=settings, llm_provider=registry.llm),
+        resolution_service=IssueResolutionService(repository=conv_repo, audit_service=audit),
+        voice_service=VoiceService(settings=settings, registry=registry),
+        audit_service=audit,
+        ws_manager=get_ws_manager(request),
+    )
+
+
 async def get_current_user(
     request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
@@ -198,6 +259,10 @@ WsManagerDep = Annotated[WebSocketConnectionManager, Depends(get_ws_manager)]
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 AdminServiceDep = Annotated[AdminService, Depends(get_admin_service)]
 AuditServiceDep = Annotated[AuditService, Depends(get_audit_service)]
+VoiceServiceDep = Annotated[VoiceService, Depends(get_voice_service)]
+KnowledgeServiceDep = Annotated[KnowledgeService, Depends(get_knowledge_service)]
+IssueResolutionServiceDep = Annotated[IssueResolutionService, Depends(get_issue_resolution_service)]
+ConversationServiceDep = Annotated[ConversationService, Depends(get_conversation_service)]
 SessionServiceDep = Annotated[SessionService, Depends(get_session_service)]
 RateLimiterDep = Annotated[RateLimiterService, Depends(get_rate_limiter)]
 CurrentUserDep = Annotated[UserRecord, Depends(get_current_user)]

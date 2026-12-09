@@ -97,6 +97,31 @@ Every HTTP response uses the `ApiResponse<T>` JSON envelope:
 | `GET` | `/api/v1/admin/audit-logs` | `audit:read` | Query paginated security audit trail with event/outcome/actor/date filters |
 | `GET` | `/api/v1/admin/system` | `system:read` | Inspect authoritative backend RBAC permission matrix |
 
+## Voice, Conversations, Knowledge Base & Issue Resolution Endpoints
+
+| Method | Path | Required Permission | Description |
+| --- | --- | --- | --- |
+| `GET` | `/api/v1/voice/languages` | `conversations:read` | List enabled languages (`en`, `hi`, `ta`, `kn`, `ml`, `te`) and runtime STT/LLM/TTS status |
+| `POST` | `/api/v1/voice/transcribe` | `conversations:write` | Turn-based multipart audio upload -> Groq Whisper STT transcript & confidence |
+| `POST` | `/api/v1/voice/synthesize` | `conversations:read` | Synthesize text to `audio/wav` via installed local Piper ONNX voice models |
+| `POST` | `/api/v1/voice/sessions` | `conversations:write` | Create a new voice support conversation session |
+| `GET` | `/api/v1/voice/sessions/{session_id}` | `conversations:read` | Inspect conversation transcript and resolution state |
+| `POST` | `/api/v1/conversations` | `conversations:write` | Start multilingual text/voice conversation |
+| `GET` | `/api/v1/conversations` | `conversations:read` | Paginated conversation history (`scope_all=true` requires `escalations:read`) |
+| `GET` | `/api/v1/conversations/{conversation_id}` | `conversations:read` | Full transcript, issue state, and escalation record (ownership enforced) |
+| `POST` | `/api/v1/conversations/{conversation_id}/messages` | `conversations:write` | Process customer turn (RAG + workflow + Gemini structured response) |
+| `POST` | `/api/v1/conversations/{conversation_id}/voice-turn` | `conversations:write` | Combined multipart audio upload -> STT -> RAG + Gemini turn |
+| `POST` | `/api/v1/conversations/{conversation_id}/end` | `conversations:write` | End conversation and finalize closed resolution state |
+| `GET` | `/api/v1/knowledge` | `knowledge:read` | Search/paginate KB (`published` only unless `knowledge:write`) |
+| `POST` | `/api/v1/knowledge` | `knowledge:write` | Create KB draft (`SUPERVISOR` / `SUPER_ADMIN`) |
+| `GET` / `PATCH` | `/api/v1/knowledge/{article_id}` | `knowledge:read` / `knowledge:write` | Inspect or edit (increments `version`) KB article |
+| `POST` | `/api/v1/knowledge/{article_id}/publish\|unpublish\|archive` | `knowledge:write` | Manage KB article visibility lifecycle |
+| `GET` | `/api/v1/issues` | `conversations:read` | List tracked autonomous issue resolutions |
+| `GET` | `/api/v1/issues/escalations` | `conversations:read` | List persistent human escalation handoffs (`scope_all` via `escalations:read`) |
+| `POST` | `/api/v1/issues/{issue_id}/resolve` | `conversations:write` | Explicitly confirm resolution (`RESOLVED`) |
+| `POST` | `/api/v1/issues/{issue_id}/escalate` | `conversations:write` | Explicitly create persistent human escalation record (`ESCALATED`) |
+| `WS` | `/api/v1/ws/voice/{conversation_id}` | Valid JWT + ownership | Authenticated realtime conversation/voice event channel |
+
 ## Correlation Headers
 
 Clients may supply `X-Request-ID`. If omitted, the API generates a UUIDv4 and returns it in both the `X-Request-ID` response header and `meta.request_id`.

@@ -3,7 +3,13 @@
 from __future__ import annotations
 
 from app.core.config import Settings
-from app.services.ai.base import AIProviderBase, ProviderHealth
+from app.services.ai.base import (
+    AIProviderBase,
+    LLMProvider,
+    ProviderHealth,
+    STTProvider,
+    TTSProvider,
+)
 from app.services.ai.providers import (
     GeminiLLMProvider,
     GroqWhisperSTTProvider,
@@ -15,9 +21,9 @@ class AIProviderRegistry:
     """Holds provider-independent adapters for LLM, STT, and TTS capabilities."""
 
     def __init__(self, settings: Settings) -> None:
-        self.llm = GeminiLLMProvider(settings)
-        self.stt = GroqWhisperSTTProvider(settings)
-        self.tts = PiperTTSProvider(settings)
+        self.llm: LLMProvider = GeminiLLMProvider(settings)
+        self.stt: STTProvider = GroqWhisperSTTProvider(settings)
+        self.tts: TTSProvider = PiperTTSProvider(settings)
         self._providers: list[AIProviderBase] = [self.llm, self.stt, self.tts]
 
     async def check_all(self) -> dict[str, ProviderHealth]:

@@ -30,6 +30,10 @@ export function setApiAccessToken(token: string | null): void {
   inMemoryAccessToken = token;
 }
 
+export function getApiAccessToken(): string | null {
+  return inMemoryAccessToken;
+}
+
 export function registerTokenRefreshHandler(
   handler: (() => Promise<string | null>) | null,
 ): void {
@@ -72,7 +76,7 @@ export async function apiRequest<T>(
     const headers = new Headers(init.headers);
     headers.set("Accept", "application/json");
     headers.set("X-Request-ID", requestId);
-    if (init.body && !headers.has("Content-Type")) {
+    if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
       headers.set("Content-Type", "application/json");
     }
 
@@ -139,4 +143,81 @@ export async function apiRequest<T>(
   }
 
   return parsed;
+}
+
+export async function apiFetchBlob(
+  path: string,
+  options: ApiRequestOptions = {},
+): Promise<Blob> {
+  const { skipAuthRefresh = false, includeCsrf = false, ...init } = options;
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  const url = `${publicEnv.apiBaseUrl}${normalizedPath}`;
+
+  const executeFetch = async (tokenOverride?: string | null): Promise<Response> => {
+    const requestId =
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `web-${Date.now()}`;
+
+    const headers = new Headers(init.headers);
+    headers.set("X-Request-ID", requestId);
+    if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
+      headers.set("Content-Type", "application/json");
+    }
+    const activeToken = tokenOverride !== undefined ? tokenOverride : inMemoryAccessToken;
+    if (activeToken && !headers.has("Authorization")) {
+      headers.set("Authorization", `Bearer ${activeToken}`);
+    }
+    if (includeCsrf) {
+      const csrfToken = readCookieValue("resolveai_csrf");
+      if (csrfToken && !headers.has("X-CSRF-Token")) {
+        headers.set("X-CSRF-Token", csrfToken);
+      }
+    }
+
+    try {
+      return await fetch(url, {
+        ...init,
+        credentials: "include",
+        headers,
+      });
+    } catch (err) {
+      throw new ApiClientError({
+        message:
+          err instanceof Error
+            ? `Unable to reach API server (${err.message}).`
+            : "Unable to reach API server.",
+        status: 0,
+        code: "NETWORK_ERROR",
+        requestId,
+      });
+    }
+  };
+
+  let response = await executeFetch();
+  if (response.status === 401 && !skipAuthRefresh && refreshHandler) {
+    const nextToken = await refreshHandler();
+    if (nextToken) {
+      response = await executeFetch(nextToken);
+    }
+  }
+
+  if (!response.ok) {
+    let errorMsg = `Audio request failed (HTTP ${response.status}).`;
+    let errorCode = "API_ERROR";
+    try {
+      const errJson = (await response.json()) as ApiResponse<unknown>;
+      errorMsg = errJson.error?.message || errorMsg;
+      errorCode = errJson.error?.code || errorCode;
+    } catch {
+      // ignore non-JSON error body
+    }
+    throw new ApiClientError({
+      message: errorMsg,
+      status: response.status,
+      code: errorCode,
+    });
+  }
+
+  return response.blob();
 }

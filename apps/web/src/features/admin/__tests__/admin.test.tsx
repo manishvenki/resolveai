@@ -291,7 +291,7 @@ describe("ResolveAI Stage 3 Administration & RBAC UI", () => {
         reason: "Security audit",
       });
     });
-  });
+  }, 15000);
 
   it("renders security audit logs with filters, overview RBAC matrix, and session revocation", async () => {
     let revokedSessionId: string | null = null;

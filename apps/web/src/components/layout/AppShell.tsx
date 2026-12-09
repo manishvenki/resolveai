@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
+  AlertTriangle,
   BookOpen,
   Bot,
   CheckCircle2,
@@ -9,6 +10,8 @@ import {
   Layers,
   LogOut,
   Menu,
+  MessageSquare,
+  Mic,
   Palette,
   PhoneCall,
   Settings2,
@@ -148,6 +151,44 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <nav aria-label="Primary navigation" className="space-y-6">
           {renderNavSection("Workspace", foundationLinks)}
+          {(hasPermission("conversations:read") || hasPermission("knowledge:read")) &&
+            renderNavSection(
+              "Voice & AI Support",
+              [
+                ...(hasPermission("conversations:read")
+                  ? [
+                      {
+                        to: "/voice",
+                        label: "Voice Support",
+                        icon: <Mic className="h-4 w-4" />,
+                        badge: "Active",
+                      },
+                      {
+                        to: "/conversations",
+                        label: "Conversations",
+                        icon: <MessageSquare className="h-4 w-4" />,
+                        badge: "Active",
+                      },
+                      {
+                        to: "/escalations",
+                        label: "Issues & Escalations",
+                        icon: <AlertTriangle className="h-4 w-4" />,
+                        badge: "Active",
+                      },
+                    ]
+                  : []),
+                ...(hasPermission("knowledge:read")
+                  ? [
+                      {
+                        to: "/knowledge",
+                        label: "Knowledge Base",
+                        icon: <BookOpen className="h-4 w-4" />,
+                        badge: hasPermission("knowledge:write") ? "Manage" : "Read",
+                      },
+                    ]
+                  : []),
+              ],
+            )}
           {(hasPermission("users:read") || hasPermission("audit:read")) &&
             renderNavSection(
               "Administration",

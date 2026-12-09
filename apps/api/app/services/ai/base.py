@@ -36,6 +36,7 @@ class LLMRequest(BaseModel):
     temperature: float = Field(default=0.2, ge=0.0, le=2.0)
     max_tokens: int = Field(default=1024, ge=1, le=32768)
     language_code: str = Field(default="en")
+    response_mime_type: Literal["text/plain", "application/json"] = Field(default="text/plain")
 
 
 class LLMResponse(BaseModel):
@@ -51,7 +52,8 @@ class TranscriptionRequest(BaseModel):
     """Normalized speech-to-text request."""
 
     audio_bytes: bytes = Field(min_length=1)
-    mime_type: str = Field(default="audio/wav")
+    filename: str = Field(default="audio.webm")
+    mime_type: str = Field(default="audio/webm")
     language_hint: str | None = None
 
 
@@ -61,6 +63,7 @@ class TranscriptionResult(BaseModel):
     provider_id: str
     text: str
     detected_language: str | None = None
+    duration_seconds: float | None = Field(default=None, ge=0.0)
     confidence: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
