@@ -45,7 +45,8 @@ pnpm-debug.log*
 # Voice / AI Models & Runtime Artifacts
 *.onnx
 *.onnx.json
-models/
+/models/
+/apps/api/models/
 audio_cache/
 tmp/
 
