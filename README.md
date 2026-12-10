@@ -143,10 +143,22 @@ cd apps\api
 
 ## Running Locally
 
+### Quick Start (Windows PowerShell / Batch)
+
+Start both the backend API (`:8000`) and Vite frontend (`:5173`) from the repository root:
+
+```powershell
+.\run.ps1
+```
+
+Pass `-OpenBrowser` (or double-click `run.bat`) to launch `http://localhost:5173` automatically.
+
+### Manual Two-Terminal Startup
+
 Start the FastAPI backend (`apps/api`):
 
 ```powershell
-..\..\.venv\Scripts\uvicorn.exe app.main:app --reload --host 0.0.0.0 --port 8000
+..\..\.venv\Scripts\uvicorn.exe app.main:app --reload --reload-dir app --host 127.0.0.1 --port 8000
 ```
 
 Start the Vite frontend (repository root):
