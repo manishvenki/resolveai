@@ -1,12 +1,16 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
   AlertTriangle,
+  BarChart3,
+  Bell,
   BookOpen,
   Bot,
+  Check,
   CheckCircle2,
   FileSearch,
   Globe,
+  Headphones,
   Layers,
   LogOut,
   Menu,
@@ -22,14 +26,20 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { BrandMark } from "@/components/layout/BrandMark";
-import { Badge, Button } from "@/components/ui";
+import { Badge, Button, EmptyState, LoadingState, Modal } from "@/components/ui";
 import { useAuth } from "@/features/auth/AuthContext";
+import { getApiAccessToken } from "@/lib/api/client";
+import {
+  fetchNotifications,
+  markAllNotificationsRead,
+  markNotificationRead,
+} from "@/lib/api/operations";
 import { fetchHealthStatus } from "@/lib/api/system";
 import { cn } from "@/lib/cn";
-import { publicEnv } from "@/lib/env";
+import { publicEnv, resolveWsUrl } from "@/lib/env";
 
 interface NavItem {
   to: string;
@@ -47,21 +57,23 @@ const foundationLinks: NavItem[] = [
 
 const domainBoundaryLinks: NavItem[] = [
   { to: "/modules/auth", label: "Authentication", icon: <ShieldCheck className="h-4 w-4" />, badge: "Active" },
-  { to: "/modules/calls", label: "Voice Calls", icon: <PhoneCall className="h-4 w-4" />, badge: "Stage 3" },
-  { to: "/modules/translation", label: "Translation", icon: <Globe className="h-4 w-4" />, badge: "Stage 3" },
-  { to: "/modules/agents", label: "AI Agents", icon: <Bot className="h-4 w-4" />, badge: "Stage 3" },
-  { to: "/modules/tickets", label: "Tickets", icon: <Ticket className="h-4 w-4" />, badge: "Stage 3" },
-  { to: "/modules/customers", label: "Customers", icon: <Users className="h-4 w-4" />, badge: "Stage 3" },
-  { to: "/modules/resolution", label: "Issue Resolution", icon: <CheckCircle2 className="h-4 w-4" />, badge: "Stage 3" },
-  { to: "/modules/knowledge", label: "Knowledge Base", icon: <BookOpen className="h-4 w-4" />, badge: "Stage 3" },
-  { to: "/modules/analytics", label: "Analytics", icon: <Activity className="h-4 w-4" />, badge: "Stage 3" },
+  { to: "/modules/calls", label: "Voice Calls", icon: <PhoneCall className="h-4 w-4" />, badge: "Active" },
+  { to: "/modules/translation", label: "Translation", icon: <Globe className="h-4 w-4" />, badge: "Active" },
+  { to: "/modules/agents", label: "AI Agents", icon: <Bot className="h-4 w-4" />, badge: "Active" },
+  { to: "/modules/tickets", label: "Tickets", icon: <Ticket className="h-4 w-4" />, badge: "Active" },
+  { to: "/modules/customers", label: "Customers", icon: <Users className="h-4 w-4" />, badge: "Active" },
+  { to: "/modules/resolution", label: "Issue Resolution", icon: <CheckCircle2 className="h-4 w-4" />, badge: "Active" },
+  { to: "/modules/knowledge", label: "Knowledge Base", icon: <BookOpen className="h-4 w-4" />, badge: "Active" },
+  { to: "/modules/analytics", label: "Analytics", icon: <Activity className="h-4 w-4" />, badge: "Active" },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { user, logout, hasPermission } = useAuth();
 
   const healthQuery = useQuery({
@@ -70,6 +82,67 @@ export function AppShell({ children }: { children: ReactNode }) {
     retry: 1,
     refetchInterval: 30000,
   });
+
+  const canReadNotifications = Boolean(user && hasPermission("notifications:read"));
+  const notificationsQuery = useQuery({
+    queryKey: ["ops", "notifications"],
+    queryFn: () => fetchNotifications(false, 1),
+    enabled: canReadNotifications,
+    refetchInterval: 45000,
+  });
+
+  const markReadMutation = useMutation({
+    mutationFn: (id: string) => markNotificationRead(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["ops", "notifications"] });
+    },
+  });
+
+  const markAllReadMutation = useMutation({
+    mutationFn: () => markAllNotificationsRead(),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["ops", "notifications"] });
+    },
+  });
+
+  useEffect(() => {
+    const token = getApiAccessToken();
+    if (!user || !token || typeof WebSocket === "undefined") return;
+    if (!hasPermission("tickets:read") && !hasPermission("notifications:read")) return;
+
+    let socket: WebSocket | null = null;
+    try {
+      socket = new WebSocket(`${resolveWsUrl("/ws/operations")}?token=${encodeURIComponent(token)}`);
+      socket.onmessage = (event) => {
+        try {
+          const parsed = JSON.parse(String(event.data)) as { event?: string };
+          const eventName = parsed.event ?? "";
+          if (eventName.startsWith("notification.")) {
+            void queryClient.invalidateQueries({ queryKey: ["ops", "notifications"] });
+          }
+          if (
+            eventName.startsWith("ticket.") ||
+            eventName.startsWith("escalation.") ||
+            eventName.startsWith("agent.") ||
+            eventName.startsWith("conversation.")
+          ) {
+            void queryClient.invalidateQueries({ queryKey: ["tickets"] });
+            void queryClient.invalidateQueries({ queryKey: ["ops"] });
+            void queryClient.invalidateQueries({ queryKey: ["escalations"] });
+            void queryClient.invalidateQueries({ queryKey: ["conversations"] });
+          }
+        } catch {
+          // Ignore malformed WS payloads cleanly
+        }
+      };
+    } catch {
+      socket = null;
+    }
+
+    return () => {
+      socket?.close();
+    };
+  }, [user, hasPermission, queryClient]);
 
   const apiOnline = healthQuery.isSuccess && healthQuery.data.status !== "unhealthy";
   const apiStatusLabel = healthQuery.isLoading
@@ -140,7 +213,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 {publicEnv.appName}
               </span>
               <Badge variant="accent" className="px-1.5 py-0 text-[10px]">
-                Stage 3
+                v1.0
               </Badge>
             </div>
             <p className="truncate text-[11px] text-[#7D8594]">
@@ -184,6 +257,44 @@ export function AppShell({ children }: { children: ReactNode }) {
                         label: "Knowledge Base",
                         icon: <BookOpen className="h-4 w-4" />,
                         badge: hasPermission("knowledge:write") ? "Manage" : "Read",
+                      },
+                    ]
+                  : []),
+              ],
+            )}
+          {(hasPermission("tickets:read") ||
+            hasPermission("escalations:assign") ||
+            hasPermission("analytics:read")) &&
+            renderNavSection(
+              "Support Operations",
+              [
+                ...(hasPermission("tickets:read")
+                  ? [
+                      {
+                        to: "/agent",
+                        label: "Agent Workspace",
+                        icon: <Headphones className="h-4 w-4" />,
+                        badge: "Queue",
+                      },
+                    ]
+                  : []),
+                ...(hasPermission("escalations:assign")
+                  ? [
+                      {
+                        to: "/supervisor",
+                        label: "Supervisor Ops",
+                        icon: <Activity className="h-4 w-4" />,
+                        badge: "SLA",
+                      },
+                    ]
+                  : []),
+                ...(hasPermission("analytics:read")
+                  ? [
+                      {
+                        to: "/analytics",
+                        label: "Support Analytics",
+                        icon: <BarChart3 className="h-4 w-4" />,
+                        badge: "Live",
                       },
                     ]
                   : []),
@@ -310,6 +421,24 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
+            {canReadNotifications && (
+              <button
+                type="button"
+                aria-label="Open notifications"
+                onClick={() => setNotificationsOpen(true)}
+                className="relative rounded-lg border border-[#232730] bg-[#14171E] p-2 text-[#D1D7E2] transition-colors hover:border-[#FF6B2C]/50 hover:text-white cursor-pointer"
+              >
+                <Bell className="h-4 w-4" />
+                {(notificationsQuery.data?.unread_count ?? 0) > 0 && (
+                  <span
+                    data-testid="unread-notifications-badge"
+                    className="absolute -right-1.5 -top-1.5 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-[#FF6B2C] px-1 text-[10px] font-bold text-white"
+                  >
+                    {notificationsQuery.data?.unread_count}
+                  </span>
+                )}
+              </button>
+            )}
             <Badge
               variant={
                 healthQuery.isLoading ? "neutral" : apiOnline ? "success" : "warning"
@@ -335,6 +464,83 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="mx-auto w-full max-w-6xl">{children}</div>
         </main>
       </div>
+
+      <Modal
+        open={notificationsOpen}
+        onClose={() => setNotificationsOpen(false)}
+        title="Operations Notifications"
+        description="Real-time alerts for ticket assignments, escalations, replies, and SLA events."
+        footer={
+          (notificationsQuery.data?.unread_count ?? 0) > 0 ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={markAllReadMutation.isPending}
+              leftIcon={<Check className="h-3.5 w-3.5" />}
+              onClick={() => markAllReadMutation.mutate()}
+            >
+              Mark all read
+            </Button>
+          ) : undefined
+        }
+      >
+        {notificationsQuery.isLoading ? (
+          <LoadingState title="Loading notifications" />
+        ) : !notificationsQuery.data || notificationsQuery.data.items.length === 0 ? (
+          <EmptyState
+            title="No notifications yet"
+            description="Notifications for ticket updates, assignments, and escalations appear here."
+          />
+        ) : (
+          <div className="max-h-96 space-y-2.5 overflow-y-auto pr-1">
+            {notificationsQuery.data.items.map((item) => (
+              <div
+                key={item.id}
+                className={cn(
+                  "rounded-xl border p-3 transition-colors",
+                  item.is_read
+                    ? "border-[#222630] bg-[#0F1115]/70"
+                    : "border-[#FF6B2C]/35 bg-[#FF6B2C]/8",
+                )}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-semibold text-white">{item.title}</p>
+                    <p className="mt-1 text-xs text-[#C7CEDB]">{item.message}</p>
+                    <p className="mt-1 font-mono text-[10px] text-[#7D8594]">
+                      {new Date(item.created_at).toLocaleString()}
+                    </p>
+                  </div>
+                  {!item.is_read && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={markReadMutation.isPending}
+                      onClick={() => markReadMutation.mutate(item.id)}
+                    >
+                      Mark read
+                    </Button>
+                  )}
+                </div>
+                {item.link_path && (
+                  <div className="mt-2">
+                    <Link
+                      to={item.link_path}
+                      onClick={() => {
+                        if (!item.is_read) markReadMutation.mutate(item.id);
+                        setNotificationsOpen(false);
+                      }}
+                      className="text-xs font-medium text-[#FF9A6C] hover:underline"
+                    >
+                      Open destination &rarr;
+                    </Link>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

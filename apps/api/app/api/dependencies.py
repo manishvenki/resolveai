@@ -16,6 +16,7 @@ from app.db.repositories.audit_repository import AuditRepository
 from app.db.repositories.auth_repository import AuthRepository
 from app.db.repositories.conversation_repository import ConversationRepository
 from app.db.repositories.knowledge_repository import KnowledgeRepository
+from app.db.repositories.operations_repository import OperationsRepository
 from app.models.user import UserRecord
 from app.services.admin.service import AdminService
 from app.services.ai.registry import AIProviderRegistry
@@ -32,6 +33,10 @@ from app.services.conversations.ai_engine import AIConversationEngine
 from app.services.conversations.service import ConversationService
 from app.services.knowledge.rag import KnowledgeRetriever
 from app.services.knowledge.service import KnowledgeService
+from app.services.operations.ai_assist import AIAssistService
+from app.services.operations.analytics import AnalyticsService
+from app.services.operations.notifications import NotificationService
+from app.services.operations.tickets import TicketService
 from app.services.realtime.ws_manager import WebSocketConnectionManager
 from app.services.resolution.service import IssueResolutionService
 from app.services.voice.service import VoiceService
@@ -84,6 +89,12 @@ def get_knowledge_repository(request: Request) -> KnowledgeRepository:
 def get_conversation_repository(request: Request) -> ConversationRepository:
     """Return the active ConversationRepository."""
     repo: ConversationRepository = request.app.state.conversation_repository
+    return repo
+
+
+def get_operations_repository(request: Request) -> OperationsRepository:
+    """Return the active OperationsRepository."""
+    repo: OperationsRepository = request.app.state.operations_repository
     return repo
 
 
@@ -176,11 +187,32 @@ def get_knowledge_service(request: Request) -> KnowledgeService:
     )
 
 
+def get_notification_service(request: Request) -> NotificationService:
+    """Construct NotificationService wired with OperationsRepository and WS manager."""
+    return NotificationService(
+        repository=get_operations_repository(request),
+        ws_manager=get_ws_manager(request),
+    )
+
+
+def get_ticket_service(request: Request) -> TicketService:
+    """Construct TicketService orchestrating tickets, SLA, presence, handoff & notifications."""
+    return TicketService(
+        ops_repo=get_operations_repository(request),
+        conv_repo=get_conversation_repository(request),
+        auth_repo=get_auth_repository(request),
+        audit_service=get_audit_service(request),
+        notification_service=get_notification_service(request),
+        ws_manager=get_ws_manager(request),
+    )
+
+
 def get_issue_resolution_service(request: Request) -> IssueResolutionService:
-    """Construct IssueResolutionService wired with ConversationRepository and AuditService."""
+    """Construct IssueResolutionService wired with ConversationRepository & auto-ticket hook."""
     return IssueResolutionService(
         repository=get_conversation_repository(request),
         audit_service=get_audit_service(request),
+        ticket_service=get_ticket_service(request),
     )
 
 
@@ -189,15 +221,42 @@ def get_conversation_service(request: Request) -> ConversationService:
     settings = get_app_settings(request)
     registry = get_ai_registry(request)
     conv_repo = get_conversation_repository(request)
+    ops_repo = get_operations_repository(request)
     audit = get_audit_service(request)
+    notify = get_notification_service(request)
+    ticket_service = get_ticket_service(request)
     return ConversationService(
         repository=conv_repo,
         retriever=KnowledgeRetriever(get_knowledge_repository(request)),
         ai_engine=AIConversationEngine(settings=settings, llm_provider=registry.llm),
-        resolution_service=IssueResolutionService(repository=conv_repo, audit_service=audit),
+        resolution_service=IssueResolutionService(
+            repository=conv_repo, audit_service=audit, ticket_service=ticket_service
+        ),
         voice_service=VoiceService(settings=settings, registry=registry),
         audit_service=audit,
         ws_manager=get_ws_manager(request),
+        ops_repository=ops_repo,
+        notification_service=notify,
+    )
+
+
+def get_ai_assist_service(request: Request) -> AIAssistService:
+    """Construct advisory AIAssistService reusing KnowledgeRetriever & Gemini LLM."""
+    return AIAssistService(
+        ops_repo=get_operations_repository(request),
+        conv_repo=get_conversation_repository(request),
+        retriever=KnowledgeRetriever(get_knowledge_repository(request)),
+        llm_provider=get_ai_registry(request).llm,
+        audit_service=get_audit_service(request),
+    )
+
+
+def get_analytics_service(request: Request) -> AnalyticsService:
+    """Construct AnalyticsService aggregating across operations, conversations & audit."""
+    return AnalyticsService(
+        ops_repo=get_operations_repository(request),
+        conv_repo=get_conversation_repository(request),
+        audit_repo=get_audit_repository(request),
     )
 
 
@@ -263,6 +322,10 @@ VoiceServiceDep = Annotated[VoiceService, Depends(get_voice_service)]
 KnowledgeServiceDep = Annotated[KnowledgeService, Depends(get_knowledge_service)]
 IssueResolutionServiceDep = Annotated[IssueResolutionService, Depends(get_issue_resolution_service)]
 ConversationServiceDep = Annotated[ConversationService, Depends(get_conversation_service)]
+TicketServiceDep = Annotated[TicketService, Depends(get_ticket_service)]
+NotificationServiceDep = Annotated[NotificationService, Depends(get_notification_service)]
+AIAssistServiceDep = Annotated[AIAssistService, Depends(get_ai_assist_service)]
+AnalyticsServiceDep = Annotated[AnalyticsService, Depends(get_analytics_service)]
 SessionServiceDep = Annotated[SessionService, Depends(get_session_service)]
 RateLimiterDep = Annotated[RateLimiterService, Depends(get_rate_limiter)]
 CurrentUserDep = Annotated[UserRecord, Depends(get_current_user)]

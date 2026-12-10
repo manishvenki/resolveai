@@ -116,9 +116,7 @@ ISSUE_WORKFLOWS: dict[str, IssueWorkflowDefinition] = {
     "technical_support": IssueWorkflowDefinition(
         category="technical_support",
         intent_id="technical_troubleshooting",
-        description=(
-            "Audio microphone permissions, API latency, browser or product errors."
-        ),
+        description=("Audio microphone permissions, API latency, browser or product errors."),
         required_information=("device_or_browser", "steps_to_reproduce"),
         troubleshooting_steps=(
             "Confirm browser microphone permissions and supported audio format.",

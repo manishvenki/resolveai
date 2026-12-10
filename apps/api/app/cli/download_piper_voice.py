@@ -15,19 +15,26 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Download local Piper ONNX voice models.")
     parser.add_argument(
         "--language",
-        choices=sorted(LANGUAGE_CATALOG.keys()),
+        choices=[*sorted(LANGUAGE_CATALOG.keys()), "all"],
         default="en",
-        help="Language code to download the default verified Piper ONNX model for.",
+        help="Language code (or 'all') to download verified Piper ONNX voice models for.",
     )
     args = parser.parse_args()
 
     settings = get_settings()
     models_dir = Path(settings.piper_models_dir)
     models_dir.mkdir(parents=True, exist_ok=True)
-    voice_id = LANGUAGE_CATALOG[args.language].piper_voice_id
-    print(f"Downloading Piper voice '{voice_id}' into '{models_dir}'...")
-    download_voice(voice_id, models_dir)
-    print(f"Downloaded '{voice_id}' successfully.")
+
+    targets = sorted(LANGUAGE_CATALOG.keys()) if args.language == "all" else [args.language]
+    for code in targets:
+        voice_id = LANGUAGE_CATALOG[code].piper_voice_id
+        onnx_path = models_dir / f"{voice_id}.onnx"
+        if onnx_path.exists():
+            print(f"[{code}] Piper voice '{voice_id}' already present at '{onnx_path}'.")
+            continue
+        print(f"[{code}] Downloading Piper voice '{voice_id}' into '{models_dir}'...")
+        download_voice(voice_id, models_dir)
+        print(f"[{code}] Downloaded '{voice_id}' successfully.")
 
 
 if __name__ == "__main__":

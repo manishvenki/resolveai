@@ -36,16 +36,29 @@ class Permission(StrEnum):
     CALLS_WRITE = "calls:write"
     CALLS_MONITOR = "calls:monitor"
     TICKETS_READ = "tickets:read"
+    TICKETS_CREATE = "tickets:create"
     TICKETS_WRITE = "tickets:write"
+    TICKETS_UPDATE = "tickets:update"
     TICKETS_ASSIGN = "tickets:assign"
+    TICKETS_REASSIGN = "tickets:reassign"
+    TICKETS_CLOSE = "tickets:close"
+    TICKETS_REOPEN = "tickets:reopen"
+    TICKETS_INTERNAL_NOTE = "tickets:internal_note"
+    TICKETS_PRIORITY = "tickets:priority"
     CUSTOMERS_READ = "customers:read"
     KNOWLEDGE_READ = "knowledge:read"
     KNOWLEDGE_WRITE = "knowledge:write"
     ESCALATIONS_READ = "escalations:read"
+    ESCALATIONS_ASSIGN = "escalations:assign"
+    ESCALATIONS_UPDATE = "escalations:update"
     ESCALATIONS_MANAGE = "escalations:manage"
     AGENTS_READ = "agents:read"
+    AGENTS_PRESENCE = "agents:presence"
     AGENTS_MANAGE = "agents:manage"
+    NOTIFICATIONS_READ = "notifications:read"
+    NOTIFICATIONS_MANAGE = "notifications:manage"
     ANALYTICS_READ = "analytics:read"
+    AI_ASSIST = "ai:assist"
 
     # Administration & user lifecycle
     USERS_READ = "users:read"
@@ -76,7 +89,17 @@ _AGENT_PERMISSIONS: frozenset[Permission] = frozenset(
         Permission.CALLS_READ,
         Permission.CALLS_WRITE,
         Permission.TICKETS_READ,
+        Permission.TICKETS_CREATE,
         Permission.TICKETS_WRITE,
+        Permission.TICKETS_UPDATE,
+        Permission.TICKETS_CLOSE,
+        Permission.TICKETS_REOPEN,
+        Permission.TICKETS_INTERNAL_NOTE,
+        Permission.TICKETS_PRIORITY,
+        Permission.AGENTS_PRESENCE,
+        Permission.NOTIFICATIONS_READ,
+        Permission.NOTIFICATIONS_MANAGE,
+        Permission.AI_ASSIST,
         Permission.CUSTOMERS_READ,
         Permission.KNOWLEDGE_READ,
     }
@@ -86,8 +109,11 @@ _SUPERVISOR_PERMISSIONS: frozenset[Permission] = _AGENT_PERMISSIONS | frozenset(
     {
         Permission.CALLS_MONITOR,
         Permission.TICKETS_ASSIGN,
+        Permission.TICKETS_REASSIGN,
         Permission.KNOWLEDGE_WRITE,
         Permission.ESCALATIONS_READ,
+        Permission.ESCALATIONS_ASSIGN,
+        Permission.ESCALATIONS_UPDATE,
         Permission.ESCALATIONS_MANAGE,
         Permission.AGENTS_READ,
         Permission.AGENTS_MANAGE,

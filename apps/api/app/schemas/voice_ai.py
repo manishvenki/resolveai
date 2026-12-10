@@ -14,6 +14,7 @@ from app.models.voice_ai import (
     EscalationPriority,
     EscalationRecord,
     EscalationStatus,
+    HandlingMode,
     IssueResolutionRecord,
     KnowledgeArticleRecord,
     KnowledgeArticleStatus,
@@ -186,6 +187,8 @@ class ConversationPublic(BaseModel):
     attempted_steps: list[str]
     referenced_article_ids: list[str]
     escalation_id: str | None
+    linked_ticket_id: str | None = None
+    handling_mode: HandlingMode = "ai"
     summary: str | None
     message_count: int
     created_at: datetime
@@ -204,7 +207,7 @@ class ConversationMessagePublic(BaseModel):
     conversation_id: str
     user_id: str
     message_type: MessageType
-    sender_role: Literal["customer", "assistant", "system"]
+    sender_role: Literal["customer", "assistant", "agent", "system"]
     content: str
     language: str
     detected_language: str | None
@@ -259,6 +262,9 @@ class EscalationPublic(BaseModel):
     reason: str
     priority: EscalationPriority
     status: EscalationStatus
+    assigned_agent_id: str | None = None
+    ticket_id: str | None = None
+    resolved_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 

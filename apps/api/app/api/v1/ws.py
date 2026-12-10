@@ -63,9 +63,7 @@ async def websocket_session(websocket: WebSocket) -> None:
                     {
                         "event": "ack",
                         "received_event": event_type or "unknown",
-                        "note": (
-                            "Use /api/v1/ws/voice/{conversation_id} for voice events."
-                        ),
+                        "note": ("Use /api/v1/ws/voice/{conversation_id} for voice events."),
                     }
                 )
     except WebSocketDisconnect:
@@ -153,6 +151,83 @@ async def websocket_voice_conversation(websocket: WebSocket, conversation_id: st
                         "event": "pong",
                         "connection_id": connection_id,
                         "conversation_id": conversation_id,
+                        "timestamp": datetime.now(UTC).isoformat(),
+                    }
+                )
+    except WebSocketDisconnect:
+        ws_manager.disconnect(connection_id)
+
+
+@router.websocket("/ws/operations")
+async def websocket_operations(websocket: WebSocket) -> None:
+    """Authenticated realtime channel for user notifications & authorized support queue updates."""
+    ws_manager: WebSocketConnectionManager = websocket.app.state.ws_manager
+    token_service: TokenService = websocket.app.state.token_service
+    auth_repo: AuthRepository = websocket.app.state.auth_repository
+
+    raw_token = websocket.query_params.get("token")
+    if not raw_token:
+        auth_header = websocket.headers.get("authorization", "")
+        if auth_header.lower().startswith("bearer "):
+            raw_token = auth_header.split(" ", 1)[1].strip()
+
+    if not raw_token:
+        await websocket.close(
+            code=status.WS_1008_POLICY_VIOLATION, reason="Authentication required"
+        )
+        return
+
+    try:
+        claims = token_service.decode_access_token(raw_token)
+    except AppError:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Invalid access token")
+        return
+
+    user = await auth_repo.get_user_by_id(claims.sub)
+    if user is None or not user.is_active or not user.is_email_verified:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Account unauthorized")
+        return
+
+    granted = get_permissions_for_role(user.role)
+    can_subscribe_ops = Permission.TICKETS_READ in granted
+    connection_id = str(uuid.uuid4())
+    await ws_manager.connect(
+        connection_id,
+        websocket,
+        user_id=user.id,
+        subscribe_user=True,
+        subscribe_ops=can_subscribe_ops,
+    )
+    await websocket.send_json(
+        {
+            "event": "operations.connected",
+            "connection_id": connection_id,
+            "user_id": user.id,
+            "subscribed_ops": can_subscribe_ops,
+            "timestamp": datetime.now(UTC).isoformat(),
+        }
+    )
+
+    try:
+        while True:
+            raw_message = await websocket.receive_text()
+            try:
+                payload = json.loads(raw_message)
+            except json.JSONDecodeError:
+                await websocket.send_json(
+                    {
+                        "event": "error",
+                        "code": "INVALID_JSON",
+                        "message": "WebSocket payload must be valid JSON.",
+                    }
+                )
+                continue
+
+            if isinstance(payload, dict) and payload.get("event") == "ping":
+                await websocket.send_json(
+                    {
+                        "event": "pong",
+                        "connection_id": connection_id,
                         "timestamp": datetime.now(UTC).isoformat(),
                     }
                 )

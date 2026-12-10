@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError
 from app.core.security import Permission, get_permissions_for_role
 from app.db.repositories.conversation_repository import ConversationRepository
+from app.db.repositories.operations_repository import OperationsRepository
 from app.models.user import UserRecord, utc_now
 from app.models.voice_ai import (
     ConversationMessageRecord,
@@ -36,6 +37,9 @@ from app.services.resolution.service import IssueResolutionService
 from app.services.resolution.workflows import get_workflow_or_default
 from app.services.voice.service import VoiceService
 
+if TYPE_CHECKING:
+    from app.services.operations.notifications import NotificationService
+
 
 class ConversationService:
     """Coordinates voice/text turns across repositories, RAG, AI engine, and realtime events."""
@@ -50,6 +54,8 @@ class ConversationService:
         voice_service: VoiceService,
         audit_service: AuditService,
         ws_manager: WebSocketConnectionManager,
+        ops_repository: OperationsRepository | None = None,
+        notification_service: NotificationService | None = None,
     ) -> None:
         self._repo = repository
         self._retriever = retriever
@@ -58,6 +64,8 @@ class ConversationService:
         self._voice = voice_service
         self._audit = audit_service
         self._ws = ws_manager
+        self._ops = ops_repository
+        self._notify = notification_service
 
     @staticmethod
     def _can_read_all(actor: UserRecord) -> bool:
@@ -223,6 +231,68 @@ class ConversationService:
                 transcript_confidence=payload.transcript_confidence,
             )
         )
+
+        # Strict human handoff guard: when conversation is owned by a human agent,
+        # do NOT invoke AI to reply independently; route directly to the human ticket & ops WS.
+        if conv.handling_mode == "human":
+            issue_obj = await self._repo.get_issue_by_conversation_id(conv.id)
+            if issue_obj is None:
+                issue_obj = await self._repo.create_issue(
+                    IssueResolutionRecord(
+                        conversation_id=conv.id,
+                        user_id=actor.id,
+                        status="ESCALATED",
+                    )
+                )
+            esc_obj = await self._repo.get_escalation_by_conversation_id(conv.id)
+            if self._ops is not None and conv.linked_ticket_id:
+                linked_ticket = await self._ops.get_ticket_by_id(conv.linked_ticket_id)
+                if linked_ticket is not None:
+                    await self._ops.update_ticket_fields(
+                        linked_ticket.id, {"last_activity_at": utc_now()}
+                    )
+                    await self._ws.broadcast_to_ops(
+                        {
+                            "event": "ticket.message.created",
+                            "ticket_id": linked_ticket.id,
+                            "conversation_id": conv.id,
+                            "sender_role": "customer",
+                        }
+                    )
+                    if self._notify is not None and linked_ticket.assigned_agent_id:
+                        await self._notify.notify_user(
+                            recipient_user_id=linked_ticket.assigned_agent_id,
+                            notification_type="ticket.customer.replied",
+                            title=f"Customer replied on {linked_ticket.ticket_number}",
+                            message=payload.content.strip()[:140],
+                            link_path=f"/tickets/{linked_ticket.id}",
+                            ticket_id=linked_ticket.id,
+                            conversation_id=conv.id,
+                        )
+            handoff_notice = await self._repo.append_message(
+                ConversationMessageRecord(
+                    conversation_id=conv.id,
+                    user_id=actor.id,
+                    message_type="SYSTEM_EVENT",
+                    sender_role="system",
+                    content=("Your message was forwarded to the assigned human support agent."),
+                    language=turn_language,
+                )
+            )
+            await self._emit_ws(
+                conv.id,
+                "ticket.message.created",
+                {"message_id": customer_msg.id, "sender_role": "customer"},
+            )
+            return ConversationTurnPayload(
+                conversation=ConversationPublic.from_record(conv),
+                customer_message=ConversationMessagePublic.from_record(customer_msg),
+                assistant_message=ConversationMessagePublic.from_record(handoff_notice),
+                issue=IssueResolutionPublic.from_record(issue_obj),
+                escalation=EscalationPublic.from_record(esc_obj) if esc_obj else None,
+                retrieved_knowledge=[],
+                suggested_next_action="Human support specialist will reply in this conversation.",
+            )
 
         articles, snippets = await self._retriever.retrieve(
             query_text=payload.content,

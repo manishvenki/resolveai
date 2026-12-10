@@ -9,7 +9,9 @@ from app.db.repositories.audit_repository import MongoAuditRepository
 from app.db.repositories.auth_repository import MongoAuthRepository
 from app.db.repositories.conversation_repository import MongoConversationRepository
 from app.db.repositories.knowledge_repository import MongoKnowledgeRepository
+from app.db.repositories.operations_repository import MongoOperationsRepository
 from app.models.audit import AuditEventRecord
+from app.models.operations import SupportTicketRecord
 from app.models.user import AuthSessionRecord, SecurityTokenRecord
 
 
@@ -211,3 +213,69 @@ async def test_mongo_knowledge_and_conversation_repositories_create_expected_ind
     esc_idx = {idx.document["name"]: idx.document for idx in fake_db["escalations"].indexes_created}
     assert esc_idx["uq_escalations_id"]["unique"] is True
     assert "idx_escalations_status_priority" in esc_idx
+
+
+async def test_mongo_operations_repository_creates_indexes_and_atomic_assignment() -> None:
+    fake_db = _FakeAsyncDatabase()
+    ops_repo = MongoOperationsRepository(fake_db)  # type: ignore[arg-type]
+
+    await ops_repo.ensure_indexes()
+
+    ticket_idx = {
+        idx.document["name"]: idx.document for idx in fake_db["support_tickets"].indexes_created
+    }
+    assert ticket_idx["uq_tickets_id"]["unique"] is True
+    assert ticket_idx["uq_tickets_number"]["unique"] is True
+    assert "idx_tickets_escalation" in ticket_idx
+    assert "idx_tickets_status_priority_sla" in ticket_idx
+    assert "idx_tickets_agent_status_updated" in ticket_idx
+
+    note_idx = {
+        idx.document["name"]: idx.document
+        for idx in fake_db["ticket_internal_notes"].indexes_created
+    }
+    assert note_idx["uq_ticket_notes_id"]["unique"] is True
+    assert "idx_ticket_notes_ticket_created" in note_idx
+
+    notif_idx = {
+        idx.document["name"]: idx.document for idx in fake_db["notifications"].indexes_created
+    }
+    assert notif_idx["uq_notifications_id"]["unique"] is True
+    assert "idx_notifications_recipient_read_created" in notif_idx
+
+    presence_idx = {
+        idx.document["name"]: idx.document for idx in fake_db["agent_presence"].indexes_created
+    }
+    assert presence_idx["uq_presence_user_id"]["unique"] is True
+
+    # Ensure atomic claim query includes expected_current_agent_id=None condition
+    now = datetime.now(UTC)
+    ticket = SupportTicketRecord(
+        id="tkt-1",
+        ticket_number="RES-2026-0001",
+        customer_user_id="cust-1",
+        issue_category="login_problems",
+        subject="Login loop",
+        summary="Summary",
+        status="OPEN",
+        priority="NORMAL",
+        created_by_user_id="cust-1",
+        first_response_due_at=now + timedelta(minutes=60),
+        resolution_due_at=now + timedelta(minutes=1440),
+    )
+    await ops_repo.create_ticket(ticket)
+    await ops_repo.assign_ticket_atomically(
+        ticket_id="tkt-1",
+        expected_assigned_agent_id=None,
+        require_unassigned=True,
+        fields={
+            "assigned_agent_id": "agent-1",
+            "assigned_agent_name": "Agent One",
+            "status": "ASSIGNED",
+        },
+    )
+    assert len(fake_db["support_tickets"].find_one_and_update_calls) == 1
+    flt, upd = fake_db["support_tickets"].find_one_and_update_calls[0]
+    assert flt["id"] == "tkt-1"
+    assert flt["assigned_agent_id"] is None
+    assert upd["$set"]["assigned_agent_id"] == "agent-1"

@@ -602,6 +602,13 @@ export function VoiceSupportPage() {
         />
       )}
 
+      {detail?.conversation.handling_mode === "human" && (
+        <SuccessBanner
+          title="Human Support Specialist Active"
+          message="A human support specialist is handling this conversation. Autonomous AI auto-replies are paused."
+        />
+      )}
+
       {!activeConversationId ? (
         <EmptyState
           title="Ready to start a support session"
@@ -634,9 +641,11 @@ export function VoiceSupportPage() {
                     className={`rounded-xl border p-3.5 text-sm ${
                       msg.sender_role === "customer"
                         ? "border-[#FF6B2C]/30 bg-[#FF6B2C]/8 ml-6"
-                        : msg.sender_role === "assistant"
-                          ? "border-[#262B36] bg-[#14171E] mr-6"
-                          : "border-[#1E222B] bg-[#0E1014] text-xs text-[#8D96A6]"
+                        : msg.sender_role === "agent"
+                          ? "border-[#10B981]/35 bg-[#10B981]/10 mr-6"
+                          : msg.sender_role === "assistant"
+                            ? "border-[#262B36] bg-[#14171E] mr-6"
+                            : "border-[#1E222B] bg-[#0E1014] text-xs text-[#8D96A6]"
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
@@ -645,12 +654,14 @@ export function VoiceSupportPage() {
                           variant={
                             msg.sender_role === "customer"
                               ? "accent"
-                              : msg.sender_role === "assistant"
-                                ? "info"
-                                : "neutral"
+                              : msg.sender_role === "agent"
+                                ? "success"
+                                : msg.sender_role === "assistant"
+                                  ? "info"
+                                  : "neutral"
                           }
                         >
-                          {msg.message_type}
+                          {msg.sender_role === "agent" ? "Support Agent" : msg.message_type}
                         </Badge>
                         {msg.detected_language && (
                           <span className="font-mono text-[10px] text-[#8D96A6]">

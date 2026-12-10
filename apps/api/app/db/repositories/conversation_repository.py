@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from abc import ABC, abstractmethod
+from datetime import datetime
 from typing import Any
 
 from pymongo import ASCENDING, DESCENDING, IndexModel
@@ -127,6 +128,36 @@ class ConversationRepository(ABC):
         page_size: int = 15,
     ) -> tuple[list[EscalationRecord], int]:
         """List paginated escalation records ordered by newest first."""
+
+    @abstractmethod
+    async def update_escalation(
+        self, escalation_id: str, fields: dict[str, Any]
+    ) -> EscalationRecord | None:
+        """Update an escalation record cleanly."""
+
+    @abstractmethod
+    async def list_conversations_since(
+        self, *, since: datetime | None = None, limit: int = 2000
+    ) -> list[ConversationRecord]:
+        """List bounded conversations for analytics aggregations."""
+
+    @abstractmethod
+    async def list_issues_since(
+        self, *, since: datetime | None = None, limit: int = 2000
+    ) -> list[IssueResolutionRecord]:
+        """List bounded issues for analytics aggregations."""
+
+    @abstractmethod
+    async def list_escalations_since(
+        self, *, since: datetime | None = None, limit: int = 2000
+    ) -> list[EscalationRecord]:
+        """List bounded escalations for analytics aggregations."""
+
+    @abstractmethod
+    async def list_messages_since(
+        self, *, since: datetime | None = None, limit: int = 5000
+    ) -> list[ConversationMessageRecord]:
+        """List bounded messages for analytics aggregations."""
 
 
 class MongoConversationRepository(ConversationRepository):
@@ -345,6 +376,47 @@ class MongoConversationRepository(ConversationRepository):
         items = [EscalationRecord.model_validate(doc) async for doc in cursor]
         return items, int(total)
 
+    async def update_escalation(
+        self, escalation_id: str, fields: dict[str, Any]
+    ) -> EscalationRecord | None:
+        doc = await self._escalations.find_one_and_update(
+            {"id": escalation_id},
+            {"$set": {**fields, "updated_at": utc_now()}},
+            projection={"_id": 0},
+            return_document=True,
+        )
+        return EscalationRecord.model_validate(doc) if doc else None
+
+    async def list_conversations_since(
+        self, *, since: datetime | None = None, limit: int = 2000
+    ) -> list[ConversationRecord]:
+        flt: dict[str, Any] = {"created_at": {"$gte": since}} if since else {}
+        cursor = (
+            self._conversations.find(flt, {"_id": 0}).sort("created_at", DESCENDING).limit(limit)
+        )
+        return [ConversationRecord.model_validate(doc) async for doc in cursor]
+
+    async def list_issues_since(
+        self, *, since: datetime | None = None, limit: int = 2000
+    ) -> list[IssueResolutionRecord]:
+        flt: dict[str, Any] = {"created_at": {"$gte": since}} if since else {}
+        cursor = self._issues.find(flt, {"_id": 0}).sort("created_at", DESCENDING).limit(limit)
+        return [IssueResolutionRecord.model_validate(doc) async for doc in cursor]
+
+    async def list_escalations_since(
+        self, *, since: datetime | None = None, limit: int = 2000
+    ) -> list[EscalationRecord]:
+        flt: dict[str, Any] = {"created_at": {"$gte": since}} if since else {}
+        cursor = self._escalations.find(flt, {"_id": 0}).sort("created_at", DESCENDING).limit(limit)
+        return [EscalationRecord.model_validate(doc) async for doc in cursor]
+
+    async def list_messages_since(
+        self, *, since: datetime | None = None, limit: int = 5000
+    ) -> list[ConversationMessageRecord]:
+        flt: dict[str, Any] = {"created_at": {"$gte": since}} if since else {}
+        cursor = self._messages.find(flt, {"_id": 0}).sort("created_at", DESCENDING).limit(limit)
+        return [ConversationMessageRecord.model_validate(doc) async for doc in cursor]
+
 
 class InMemoryConversationRepository(ConversationRepository):
     """Thread/async-safe isolated in-memory implementation matching MongoConversationRepository."""
@@ -499,12 +571,69 @@ class InMemoryConversationRepository(ConversationRepository):
         page: int = 1,
         page_size: int = 15,
     ) -> tuple[list[EscalationRecord], int]:
-        filtered = [
+        items = [
             e.model_copy(deep=True)
             for e in self._escalations.values()
             if (user_id is None or e.user_id == user_id) and (status is None or e.status == status)
         ]
-        filtered.sort(key=lambda e: e.created_at, reverse=True)
-        total = len(filtered)
+        items.sort(key=lambda e: e.created_at, reverse=True)
+        total = len(items)
         start = max(0, (page - 1) * page_size)
-        return filtered[start : start + page_size], total
+        return items[start : start + page_size], total
+
+    async def update_escalation(
+        self, escalation_id: str, fields: dict[str, Any]
+    ) -> EscalationRecord | None:
+        async with self._lock:
+            existing = self._escalations.get(escalation_id)
+            if existing is None:
+                return None
+            merged = {**existing.model_dump(mode="python"), **fields, "updated_at": utc_now()}
+            updated = EscalationRecord.model_validate(merged)
+            self._escalations[escalation_id] = updated
+            return updated.model_copy(deep=True)
+
+    async def list_conversations_since(
+        self, *, since: datetime | None = None, limit: int = 2000
+    ) -> list[ConversationRecord]:
+        items = [
+            c.model_copy(deep=True)
+            for c in self._conversations.values()
+            if since is None or c.created_at >= since
+        ]
+        items.sort(key=lambda c: c.created_at, reverse=True)
+        return items[:limit]
+
+    async def list_issues_since(
+        self, *, since: datetime | None = None, limit: int = 2000
+    ) -> list[IssueResolutionRecord]:
+        items = [
+            i.model_copy(deep=True)
+            for i in self._issues.values()
+            if since is None or i.created_at >= since
+        ]
+        items.sort(key=lambda i: i.created_at, reverse=True)
+        return items[:limit]
+
+    async def list_escalations_since(
+        self, *, since: datetime | None = None, limit: int = 2000
+    ) -> list[EscalationRecord]:
+        items = [
+            e.model_copy(deep=True)
+            for e in self._escalations.values()
+            if since is None or e.created_at >= since
+        ]
+        items.sort(key=lambda e: e.created_at, reverse=True)
+        return items[:limit]
+
+    async def list_messages_since(
+        self, *, since: datetime | None = None, limit: int = 5000
+    ) -> list[ConversationMessageRecord]:
+        flat = [
+            m.model_copy(deep=True)
+            for msgs in self._messages.values()
+            for m in msgs
+            if since is None or m.created_at >= since
+        ]
+        flat.sort(key=lambda m: m.created_at, reverse=True)
+        return flat[:limit]

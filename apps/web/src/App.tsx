@@ -5,6 +5,10 @@ import { AppShell } from "@/components/layout/AppShell";
 import { AuditLogsPage } from "@/features/admin/AuditLogsPage";
 import { UserManagementPage } from "@/features/admin/UserManagementPage";
 import { ModuleBoundaryPage } from "@/features/architecture/ModuleBoundaryPage";
+import { AgentWorkspacePage } from "@/features/operations/AgentWorkspacePage";
+import { AnalyticsPage } from "@/features/operations/AnalyticsPage";
+import { SupervisorDashboardPage } from "@/features/operations/SupervisorDashboardPage";
+import { TicketDetailPage } from "@/features/operations/TicketDetailPage";
 import { ConversationDetailPage } from "@/features/conversations/ConversationDetailPage";
 import { ConversationsPage } from "@/features/conversations/ConversationsPage";
 import { IssuesEscalationsPage } from "@/features/issues/IssuesEscalationsPage";
@@ -113,6 +117,46 @@ export function AppRoutes() {
           element={
             <ProtectedRoute allowedPermissions={["conversations:read"]}>
               <IssuesEscalationsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/agent"
+          element={
+            <ProtectedRoute allowedPermissions={["tickets:read"]}>
+              <AgentWorkspacePage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/tickets"
+          element={
+            <ProtectedRoute allowedPermissions={["tickets:read"]}>
+              <AgentWorkspacePage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/tickets/:ticketId"
+          element={
+            <ProtectedRoute allowedPermissions={["tickets:read"]}>
+              <TicketDetailPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/supervisor"
+          element={
+            <ProtectedRoute allowedPermissions={["escalations:assign"]}>
+              <SupervisorDashboardPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/analytics"
+          element={
+            <ProtectedRoute allowedPermissions={["analytics:read"]}>
+              <AnalyticsPage />
             </ProtectedRoute>
           }
         />

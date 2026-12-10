@@ -121,9 +121,7 @@ class VoiceService:
                 raise ValidationAppError("Audio recording is too short or silent.")
             max_sec = self._settings.voice_max_duration_seconds
             if duration > max_sec:
-                raise ValidationAppError(
-                    f"Audio duration exceeds maximum {max_sec} seconds."
-                )
+                raise ValidationAppError(f"Audio duration exceeds maximum {max_sec} seconds.")
             return round(duration, 2)
 
         return None
@@ -161,9 +159,7 @@ class VoiceService:
         duration = result.duration_seconds or measured_duration
         max_sec = self._settings.voice_max_duration_seconds
         if duration is not None and duration > max_sec:
-            raise ValidationAppError(
-                f"Audio duration exceeds maximum {max_sec} seconds."
-            )
+            raise ValidationAppError(f"Audio duration exceeds maximum {max_sec} seconds.")
 
         return TranscriptionPayload(
             provider_id=result.provider_id,

@@ -2,11 +2,11 @@
 
 ## Supported Versions
 
-ResolveAI is currently in Phase 1 / Stage 3 (Advanced RBAC, User Administration & Security Audit Logging). Security updates apply to the `main` branch.
+ResolveAI applies security updates to the `main` branch.
 
 | Version | Supported |
 | --- | --- |
-| `main` (Phase 1 / Stage 3) | Yes |
+| `main` (Complete Local Platform) | Yes |
 
 ## Reporting a Vulnerability
 
@@ -17,26 +17,26 @@ Instead:
 1. Contact the repository maintainers privately with a detailed description, reproduction steps, and potential impact.
 2. Allow reasonable time for triage and remediation before public disclosure.
 
-## Authentication & Application Security Controls
+## Authentication, Authorization & Operations Security Controls
 
-- **Zero Secrets in Source Control**: Never commit `.env` files, API keys, database connection strings, SMTP credentials, JWT secrets, or customer data. Use `.env.example` templates with placeholder values only.
-- **Backend-Only Secret Access**: All JWT signing keys (`AUTH_ACCESS_TOKEN_SECRET`, `AUTH_REFRESH_TOKEN_SECRET`), database URIs (`MONGODB_URI`), SMTP passwords, and AI provider keys live strictly on the backend. Frontend variables must be prefixed with `VITE_` and contain only public identifiers (such as `VITE_GOOGLE_CLIENT_ID`).
-- **Argon2id Password Hashing**: Passwords are hashed using `argon2-cffi` (`Type.ID`) with configurable memory, time, and parallelism parameters, and missing-user login checks run dummy verifications to reduce timing side-channels.
+- **Zero Secrets in Source Control**: Never commit `.env` files, API keys, database connection strings, SMTP credentials, JWT secrets, `.onnx` voice binaries, or customer data. Only `.env.example` templates with placeholder values belong in Git.
+- **Backend-Only Secret Access**: All JWT signing keys (`AUTH_ACCESS_TOKEN_SECRET`, `AUTH_REFRESH_TOKEN_SECRET`), database URIs (`MONGODB_URI`), SMTP credentials, and AI provider keys (`GEMINI_API_KEY`, `GROQ_API_KEY`) live strictly in backend configuration. Frontend `VITE_*` variables carry public values only.
+- **Argon2id Password Hashing**: Passwords use `argon2-cffi` (`Type.ID`) with configurable memory, time, and parallelism parameters, and missing-user login checks run dummy verifications to mitigate timing side-channels.
 - **JWT & Rotating Refresh Sessions**:
-  - Access JWTs are short-lived (`HS256`), validated strictly on `iss`, `aud`, `exp`, `iat`, `sub`, and `token_type`, and held only in browser memory (never in `localStorage` or `sessionStorage`).
-  - Refresh tokens are stored exclusively in `HttpOnly` cookies (`resolveai_refresh`), persisted in MongoDB only as SHA-256 digests, and rotated atomically on every `/api/v1/auth/refresh`.
-  - Replaying an already-rotated refresh token triggers **token reuse detection** and revokes the entire session family.
+  - Access JWTs are short-lived (`HS256`), validated strictly on `iss`, `aud`, `exp`, `iat`, `sub`, and `token_type`, and stored strictly in React memory (never `localStorage` or `sessionStorage`).
+  - Refresh tokens live in `HttpOnly` cookies (`resolveai_refresh`), are stored in MongoDB only as SHA-256 digests, and rotate atomically on `/api/v1/auth/refresh` with **session-family reuse detection**.
 - **CSRF & Origin Validation**: Cookie-authenticated refresh/logout endpoints enforce `Origin` / `Referer` allowlist validation and a double-submit `X-CSRF-Token` header check.
-- **Google Identity Services Verification**: Backend `/api/v1/auth/google` verifies Google ID tokens against Google's public certificates, checking `iss`, `aud` (`GOOGLE_CLIENT_ID`), `exp`, and `email_verified`. Unverified local accounts cannot be silently hijacked via Google linking.
-- **Single-Use Verification & Reset Links**: Email verification and password-reset tokens are generated via `secrets.token_urlsafe(32)`, stored only as SHA-256 hashes, invalidated on reissue, and consumed atomically via `find_one_and_update`. Password resets revoke all active user sessions.
-- **No OTP Flows**: Authentication relies solely on Argon2id credentials, single-use signed/hashed email links, and verified Google OAuth.
-- **Backend-Enforced RBAC**: Roles (`SUPER_ADMIN`, `SUPERVISOR`, `SUPPORT_AGENT`) are assigned strictly on the backend through a centralized permission registry (`app/core/security.py`). Public registration always creates unprivileged `SUPPORT_AGENT` accounts, and initial `SUPER_ADMIN` provisioning requires the offline CLI (`python -m app.cli.bootstrap_admin`).
-- **Stage 3 Governance & Safeguards**:
-  - **Last Active `SUPER_ADMIN` Guard**: Role demotions, suspensions, and deactivations enforce atomic pre-checks and compensating safeguards to guarantee at least one active `SUPER_ADMIN` always remains.
-  - **Self-Modification & Scoped Authority**: Users cannot change their own roles or suspend themselves; `SUPERVISOR` directory and session inspection is restricted strictly to `SUPPORT_AGENT` records.
-  - **Profile Allowlists**: `PATCH /api/v1/auth/me` accepts only permitted profile fields (`full_name`) and ignores/blocks privilege attributes.
-  - **Immediate Session Revocation on State Change**: Assigning a role or suspending/deactivating an account immediately revokes all active refresh sessions for that user.
-  - **Append-Only Security Audit Logs**: Security and administrative actions persist to `security_audit_logs` with recursive secret/token redaction (`sanitize_metadata`) and `audit:read` restriction (`SUPER_ADMIN` only).
-- **Distributed Rate Limiting**: Authentication endpoints enforce fixed-window rate limits backed by MongoDB (`rate_limits` collection with TTL cleanup) so limits remain consistent across multiple backend replicas.
-- **Safe Exception Handling & Logging**: Production error responses mask stack traces and internal infrastructure details; `PyMongoError` failures return `503 SERVICE_UNAVAILABLE` without exposing connection URIs or credentials; logs never emit passwords, JWTs, cookies, or SMTP credentials.
-- **Dependency Hygiene**: Python and Node dependencies are pinned and audited in CI (`pip-audit --local` and `npm audit --audit-level=high`).
+- **Google Identity Services & Email Links**: Backend `/api/v1/auth/google` verifies ID tokens against Google public JWKS certificates (`iss`, `aud`, `exp`, `email_verified`) and blocks unverified local account hijacking. Verification and password-reset links use single-use SHA-256 hashed tokens consumed atomically via `find_one_and_update`.
+- **Backend-Enforced RBAC & Lifecycle Governance**:
+  - Roles (`SUPER_ADMIN`, `SUPERVISOR`, `SUPPORT_AGENT`) and granular permissions (`app/core/security.py`) are enforced on every backend route and WebSocket handshake.
+  - Last-active-`SUPER_ADMIN` protections prevent demotion or deactivation of the sole remaining admin; users cannot self-promote or self-suspend; `SUPERVISOR` directory and session views are scoped strictly to `SUPPORT_AGENT` accounts.
+  - Role edits and suspensions revoke all active user sessions immediately.
+- **Support Operations & Human Handoff Isolation**:
+  - **Cross-Agent Scope Guard**: `SUPPORT_AGENT` callers can view only unassigned tickets, tickets assigned to themselves, or tickets linked to their own conversations; reading or mutating another agent's assigned ticket returns `403 FORBIDDEN`.
+  - **Atomic Ticket Assignment**: `MongoOperationsRepository.assign_ticket_atomically` prevents concurrent double-claim races and blocks assignment to inactive or suspended accounts (`409 CONFLICT`).
+  - **Strict Internal Note Isolation**: Staff notes in `ticket_internal_notes` are withheld from customer conversation endpoints (`/api/v1/conversations/{id}`), withheld from AI customer-facing prompts, and hidden from ticket detail responses unless the caller is an authorized staff handler (`assigned_agent_id == actor.id`, unassigned queue handler, supervisor, or admin).
+  - **Human Handoff Ownership Lock**: Once a conversation transitions to `handling_mode="human"`, `ConversationService.process_turn` blocks automated AI customer replies until an authorized handler executes `POST /api/v1/tickets/{ticket_id}/handoff-to-ai`.
+  - **Advisory AI Agent Assist**: Agent-assist suggestions require explicit human review (`advisory_only=True`) and cannot auto-send messages, reassign tickets, or mutate lifecycle state.
+  - **CSV Formula Injection Neutralization**: `sanitize_csv_cell` escapes leading `=`, `+`, `-`, `@`, tab, and carriage-return characters before CSV serialization on `/api/v1/ops/analytics/export.csv`.
+  - **Authenticated Operations WebSocket**: `/api/v1/ws/operations` requires a valid JWT with `tickets:read` or `notifications:read`, routing events strictly to scoped `user:{id}` and authorized `ops:queue` rooms.
+- **Append-Only Audit Logs & Distributed Rate Limiting**: Security and ticket assignment actions record to `security_audit_logs` with recursive secret redaction (`sanitize_metadata`); rate limits persist in MongoDB (`rate_limits`) with TTL expiration.

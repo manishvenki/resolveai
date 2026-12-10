@@ -77,6 +77,18 @@ export function ConversationDetailPage() {
                     <Badge variant="info" className="font-mono uppercase">
                       {detailQuery.data.conversation.language}
                     </Badge>
+                    <Badge
+                      variant={
+                        detailQuery.data.conversation.handling_mode === "human"
+                          ? "success"
+                          : "neutral"
+                      }
+                      className="font-mono"
+                    >
+                      {detailQuery.data.conversation.handling_mode === "human"
+                        ? "Human Handoff"
+                        : "AI Autonomous"}
+                    </Badge>
                     <Badge variant="accent" className="font-mono">
                       {detailQuery.data.conversation.resolution_status}
                     </Badge>
@@ -94,12 +106,14 @@ export function ConversationDetailPage() {
                         variant={
                           msg.sender_role === "customer"
                             ? "accent"
-                            : msg.sender_role === "assistant"
-                              ? "info"
-                              : "neutral"
+                            : msg.sender_role === "agent"
+                              ? "success"
+                              : msg.sender_role === "assistant"
+                                ? "info"
+                                : "neutral"
                         }
                       >
-                        {msg.message_type}
+                        {msg.sender_role === "agent" ? "Support Agent" : msg.message_type}
                       </Badge>
                       <span className="font-mono text-[11px] text-[#7D8594]">
                         {new Date(msg.created_at).toLocaleString()}

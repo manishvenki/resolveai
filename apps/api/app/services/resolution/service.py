@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError
 from app.core.security import Permission, get_permissions_for_role
 from app.db.repositories.conversation_repository import ConversationRepository
@@ -22,6 +24,9 @@ from app.schemas.voice_ai import (
 )
 from app.services.audit.service import AuditService
 
+if TYPE_CHECKING:
+    from app.services.operations.tickets import TicketService
+
 
 class IssueResolutionService:
     """Manages issue lifecycle states, customer confirmation, and persistent escalation creation."""
@@ -30,9 +35,11 @@ class IssueResolutionService:
         self,
         repository: ConversationRepository,
         audit_service: AuditService,
+        ticket_service: TicketService | None = None,
     ) -> None:
         self._repository = repository
         self._audit = audit_service
+        self._ticket_service = ticket_service
 
     @staticmethod
     def _has_escalation_read(actor: UserRecord) -> bool:
@@ -218,6 +225,15 @@ class IssueResolutionService:
                 "priority": priority,
             },
         )
+        if self._ticket_service is not None:
+            ticket = await self._ticket_service.create_ticket_from_escalation(
+                actor=actor,
+                conversation=conversation,
+                issue=issue,
+                escalation=created,
+            )
+            created.ticket_id = ticket.id
+
         return created
 
     async def list_escalations(

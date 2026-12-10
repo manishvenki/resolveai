@@ -39,6 +39,11 @@ from app.db.repositories.knowledge_repository import (
     KnowledgeRepository,
     MongoKnowledgeRepository,
 )
+from app.db.repositories.operations_repository import (
+    InMemoryOperationsRepository,
+    MongoOperationsRepository,
+    OperationsRepository,
+)
 from app.services.ai.registry import AIProviderRegistry
 from app.services.auth.email_service import EmailService, SMTPEmailService
 from app.services.auth.google_oauth import GoogleIdentityVerifier, GoogleOAuthVerifier
@@ -104,6 +109,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                     "Initialized MongoConversationRepository and verified conversation indexes"
                 )
 
+        if not getattr(app.state, "operations_repository_override", False):
+            mongo_ops = MongoOperationsRepository(db_manager.database)
+            app.state.operations_repository = mongo_ops
+            if db_manager.is_ready:
+                await mongo_ops.ensure_indexes()
+                logger.info(
+                    "Initialized MongoOperationsRepository and verified support operations indexes"
+                )
+
     try:
         yield
     finally:
@@ -118,6 +132,7 @@ def create_app(
     audit_repository: AuditRepository | None = None,
     knowledge_repository: KnowledgeRepository | None = None,
     conversation_repository: ConversationRepository | None = None,
+    operations_repository: OperationsRepository | None = None,
     ai_registry: AIProviderRegistry | None = None,
     email_service: EmailService | None = None,
     google_verifier: GoogleOAuthVerifier | None = None,
@@ -156,6 +171,8 @@ def create_app(
     app.state.knowledge_repository = knowledge_repository or InMemoryKnowledgeRepository()
     app.state.conversation_repository_override = conversation_repository is not None
     app.state.conversation_repository = conversation_repository or InMemoryConversationRepository()
+    app.state.operations_repository_override = operations_repository is not None
+    app.state.operations_repository = operations_repository or InMemoryOperationsRepository()
     app.state.password_service = PasswordService(resolved_settings)
     app.state.token_service = TokenService(resolved_settings)
     app.state.email_service = email_service or SMTPEmailService(resolved_settings)

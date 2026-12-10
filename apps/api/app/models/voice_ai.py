@@ -26,13 +26,23 @@ MessageType = Literal[
     "USER_AUDIO_TRANSCRIPTION",
     "AI_TEXT",
     "AI_AUDIO_RESPONSE",
+    "AGENT_TEXT",
     "SYSTEM_EVENT",
 ]
 
 ConversationStatus = Literal["active", "ended"]
+HandlingMode = Literal["ai", "human"]
 KnowledgeArticleStatus = Literal["draft", "published", "archived"]
 EscalationPriority = Literal["low", "medium", "high", "urgent"]
-EscalationStatus = Literal["open", "in_review", "resolved"]
+EscalationStatus = Literal[
+    "open",
+    "assigned",
+    "in_progress",
+    "waiting",
+    "in_review",
+    "resolved",
+    "closed",
+]
 
 
 class KnowledgeArticleRecord(BaseModel):
@@ -70,6 +80,8 @@ class ConversationRecord(BaseModel):
     unresolved_attempts: int = 0
     referenced_article_ids: list[str] = Field(default_factory=list)
     escalation_id: str | None = None
+    linked_ticket_id: str | None = None
+    handling_mode: HandlingMode = "ai"
     summary: str | None = None
     message_count: int = 0
     created_at: datetime = Field(default_factory=utc_now)
@@ -84,7 +96,7 @@ class ConversationMessageRecord(BaseModel):
     conversation_id: str
     user_id: str
     message_type: MessageType
-    sender_role: Literal["customer", "assistant", "system"]
+    sender_role: Literal["customer", "assistant", "agent", "system"]
     content: str
     language: str = "en"
     detected_language: str | None = None
@@ -131,5 +143,8 @@ class EscalationRecord(BaseModel):
     reason: str
     priority: EscalationPriority = "medium"
     status: EscalationStatus = "open"
+    assigned_agent_id: str | None = None
+    ticket_id: str | None = None
+    resolved_at: datetime | None = None
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
