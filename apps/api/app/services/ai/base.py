@@ -9,7 +9,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 ProviderCategory = Literal["llm", "stt", "tts"]
-ProviderHealthState = Literal["healthy", "degraded", "unhealthy", "unconfigured"]
+ProviderHealthState = Literal["healthy", "configured", "degraded", "unhealthy", "unconfigured"]
 
 
 class ProviderHealth(BaseModel):
@@ -19,6 +19,7 @@ class ProviderHealth(BaseModel):
     category: ProviderCategory
     status: ProviderHealthState
     detail: str
+    verified: bool = False
 
 
 class LLMMessage(BaseModel):
@@ -93,7 +94,11 @@ class AIProviderBase(ABC):
 
     @abstractmethod
     async def check_readiness(self) -> ProviderHealth:
-        """Report whether credentials, models, or binaries are configured for execution."""
+        """Report lightweight configuration & local binary readiness for execution."""
+
+    async def verify_live(self) -> ProviderHealth:
+        """Perform an active connectivity/execution probe (defaults to readiness check)."""
+        return await self.check_readiness()
 
 
 class LLMProvider(AIProviderBase):

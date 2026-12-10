@@ -27,8 +27,15 @@ class AIProviderRegistry:
         self._providers: list[AIProviderBase] = [self.llm, self.stt, self.tts]
 
     async def check_all(self) -> dict[str, ProviderHealth]:
-        """Collect readiness reports across all registered AI providers."""
+        """Collect lightweight configuration/local readiness across registered AI providers."""
         results: dict[str, ProviderHealth] = {}
         for provider in self._providers:
             results[provider.provider_id] = await provider.check_readiness()
+        return results
+
+    async def verify_all_live(self) -> dict[str, ProviderHealth]:
+        """Execute active live connectivity & synthesis probes across all providers."""
+        results: dict[str, ProviderHealth] = {}
+        for provider in self._providers:
+            results[provider.provider_id] = await provider.verify_live()
         return results

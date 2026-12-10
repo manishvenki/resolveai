@@ -132,17 +132,6 @@ class RateLimitError(AppError):
         )
 
 
-class ModuleNotImplementedError(AppError):
-    """Raised for Stage 2/3 module boundaries reserved in Stage 1."""
-
-    def __init__(self, module_name: str, target_stage: str) -> None:
-        super().__init__(
-            code="MODULE_NOT_IMPLEMENTED",
-            message=f"Module '{module_name}' is reserved for {target_stage}.",
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        )
-
-
 def _envelope_response(
     *,
     request: Request,

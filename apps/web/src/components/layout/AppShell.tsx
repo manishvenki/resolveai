@@ -5,25 +5,17 @@ import {
   BarChart3,
   Bell,
   BookOpen,
-  Bot,
   Check,
-  CheckCircle2,
   FileSearch,
-  Globe,
   Headphones,
   Layers,
   LogOut,
   Menu,
   MessageSquare,
   Mic,
-  Palette,
-  PhoneCall,
   Settings2,
   Shield,
-  ShieldCheck,
-  Ticket,
   UserCircle2,
-  Users,
   X,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -45,27 +37,7 @@ interface NavItem {
   to: string;
   label: string;
   icon: ReactNode;
-  badge?: string;
 }
-
-const foundationLinks: NavItem[] = [
-  { to: "/", label: "Architecture Overview", icon: <Layers className="h-4 w-4" /> },
-  { to: "/profile", label: "Account & Sessions", icon: <UserCircle2 className="h-4 w-4" />, badge: "Active" },
-  { to: "/design-system", label: "Design System", icon: <Palette className="h-4 w-4" /> },
-  { to: "/environment", label: "Runtime & Diagnostics", icon: <Settings2 className="h-4 w-4" /> },
-];
-
-const domainBoundaryLinks: NavItem[] = [
-  { to: "/modules/auth", label: "Authentication", icon: <ShieldCheck className="h-4 w-4" />, badge: "Active" },
-  { to: "/modules/calls", label: "Voice Calls", icon: <PhoneCall className="h-4 w-4" />, badge: "Active" },
-  { to: "/modules/translation", label: "Translation", icon: <Globe className="h-4 w-4" />, badge: "Active" },
-  { to: "/modules/agents", label: "AI Agents", icon: <Bot className="h-4 w-4" />, badge: "Active" },
-  { to: "/modules/tickets", label: "Tickets", icon: <Ticket className="h-4 w-4" />, badge: "Active" },
-  { to: "/modules/customers", label: "Customers", icon: <Users className="h-4 w-4" />, badge: "Active" },
-  { to: "/modules/resolution", label: "Issue Resolution", icon: <CheckCircle2 className="h-4 w-4" />, badge: "Active" },
-  { to: "/modules/knowledge", label: "Knowledge Base", icon: <BookOpen className="h-4 w-4" />, badge: "Active" },
-  { to: "/modules/analytics", label: "Analytics", icon: <Activity className="h-4 w-4" />, badge: "Active" },
-];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -112,7 +84,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 
     let socket: WebSocket | null = null;
     try {
-      socket = new WebSocket(`${resolveWsUrl("/ws/operations")}?token=${encodeURIComponent(token)}`);
+      socket = new WebSocket(
+        `${resolveWsUrl("/ws/operations")}?token=${encodeURIComponent(token)}`,
+      );
       socket.onmessage = (event) => {
         try {
           const parsed = JSON.parse(String(event.data)) as { event?: string };
@@ -161,46 +135,110 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
   };
 
-  const renderNavSection = (title: string, items: NavItem[]) => (
-    <div className="space-y-1">
-      <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#666F7E]">
-        {title}
-      </p>
-      {items.map((item) => (
-        <NavLink
-          key={item.to}
-          to={item.to}
-          end={item.to === "/"}
-          onClick={() => setMobileOpen(false)}
-          className={({ isActive }) =>
-            cn(
-              "flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors",
-              isActive
-                ? "bg-[#FF6B2C]/14 text-white border border-[#FF6B2C]/30"
-                : "text-[#9AA2B1] border border-transparent hover:bg-[#171A21] hover:text-[#F5F7FA]",
-            )
-          }
-        >
-          <span className="flex items-center gap-2.5 truncate">
+  const renderNavSection = (title: string, items: NavItem[]) => {
+    if (items.length === 0) return null;
+    return (
+      <div className="space-y-1">
+        <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#666F7E]">
+          {title}
+        </p>
+        {items.map((item) => (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            end={item.to === "/"}
+            onClick={() => setMobileOpen(false)}
+            className={({ isActive }) =>
+              cn(
+                "flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors",
+                isActive
+                  ? "bg-[#FF6B2C]/14 text-white border border-[#FF6B2C]/30"
+                  : "text-[#9AA2B1] border border-transparent hover:bg-[#171A21] hover:text-[#F5F7FA]",
+              )
+            }
+          >
             <span className="text-[#FF7A42]/90 shrink-0">{item.icon}</span>
             <span className="truncate">{item.label}</span>
-          </span>
-          {item.badge && (
-            <span
-              className={cn(
-                "rounded px-1.5 py-0.5 text-[10px] font-medium",
-                item.badge === "Active"
-                  ? "bg-[#10B981]/15 text-[#6EE7B7]"
-                  : "bg-[#1B1F27] text-[#7D8594]",
-              )}
-            >
-              {item.badge}
-            </span>
-          )}
-        </NavLink>
-      ))}
-    </div>
-  );
+          </NavLink>
+        ))}
+      </div>
+    );
+  };
+
+  const supportItems: NavItem[] = [
+    { to: "/", label: "Overview", icon: <Layers className="h-4 w-4" /> },
+    ...(hasPermission("conversations:read")
+      ? [
+          { to: "/voice", label: "Voice Support", icon: <Mic className="h-4 w-4" /> },
+          {
+            to: "/conversations",
+            label: "Conversations",
+            icon: <MessageSquare className="h-4 w-4" />,
+          },
+          {
+            to: "/escalations",
+            label: "Issues & Escalations",
+            icon: <AlertTriangle className="h-4 w-4" />,
+          },
+        ]
+      : []),
+    ...(hasPermission("knowledge:read")
+      ? [{ to: "/knowledge", label: "Knowledge Base", icon: <BookOpen className="h-4 w-4" /> }]
+      : []),
+  ];
+
+  const operationsItems: NavItem[] = [
+    ...(hasPermission("tickets:read")
+      ? [{ to: "/agent", label: "Agent Workspace", icon: <Headphones className="h-4 w-4" /> }]
+      : []),
+    ...(hasPermission("escalations:assign")
+      ? [
+          {
+            to: "/supervisor",
+            label: "Supervisor Operations",
+            icon: <Activity className="h-4 w-4" />,
+          },
+        ]
+      : []),
+    ...(hasPermission("analytics:read")
+      ? [{ to: "/analytics", label: "Analytics", icon: <BarChart3 className="h-4 w-4" /> }]
+      : []),
+  ];
+
+  const adminAndAccountItems: NavItem[] = [
+    ...(hasPermission("users:read")
+      ? [
+          {
+            to: "/admin/users",
+            label: "User & Role Administration",
+            icon: <Shield className="h-4 w-4" />,
+          },
+        ]
+      : []),
+    ...(hasPermission("audit:read")
+      ? [
+          {
+            to: "/admin/audit-logs",
+            label: "Security Audit Logs",
+            icon: <FileSearch className="h-4 w-4" />,
+          },
+        ]
+      : []),
+    ...(hasPermission("system:read")
+      ? [
+          {
+            to: "/environment",
+            label: "System Diagnostics",
+            icon: <Settings2 className="h-4 w-4" />,
+          },
+        ]
+      : []),
+    {
+      to: "/profile",
+      label: "Account & Sessions",
+      icon: <UserCircle2 className="h-4 w-4" />,
+    },
+  ];
 
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between">
@@ -208,125 +246,17 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="flex items-center gap-3 px-2 pt-1">
           <BrandMark className="h-9 w-9 shrink-0" />
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-semibold tracking-tight text-white">
-                {publicEnv.appName}
-              </span>
-              <Badge variant="accent" className="px-1.5 py-0 text-[10px]">
-                v1.0
-              </Badge>
-            </div>
-            <p className="truncate text-[11px] text-[#7D8594]">
-              Enterprise Voice Platform
-            </p>
+            <span className="text-sm font-semibold tracking-tight text-white block truncate">
+              {publicEnv.appName}
+            </span>
+            <p className="truncate text-[11px] text-[#7D8594]">Enterprise Voice Support</p>
           </div>
         </div>
 
         <nav aria-label="Primary navigation" className="space-y-6">
-          {renderNavSection("Workspace", foundationLinks)}
-          {(hasPermission("conversations:read") || hasPermission("knowledge:read")) &&
-            renderNavSection(
-              "Voice & AI Support",
-              [
-                ...(hasPermission("conversations:read")
-                  ? [
-                      {
-                        to: "/voice",
-                        label: "Voice Support",
-                        icon: <Mic className="h-4 w-4" />,
-                        badge: "Active",
-                      },
-                      {
-                        to: "/conversations",
-                        label: "Conversations",
-                        icon: <MessageSquare className="h-4 w-4" />,
-                        badge: "Active",
-                      },
-                      {
-                        to: "/escalations",
-                        label: "Issues & Escalations",
-                        icon: <AlertTriangle className="h-4 w-4" />,
-                        badge: "Active",
-                      },
-                    ]
-                  : []),
-                ...(hasPermission("knowledge:read")
-                  ? [
-                      {
-                        to: "/knowledge",
-                        label: "Knowledge Base",
-                        icon: <BookOpen className="h-4 w-4" />,
-                        badge: hasPermission("knowledge:write") ? "Manage" : "Read",
-                      },
-                    ]
-                  : []),
-              ],
-            )}
-          {(hasPermission("tickets:read") ||
-            hasPermission("escalations:assign") ||
-            hasPermission("analytics:read")) &&
-            renderNavSection(
-              "Support Operations",
-              [
-                ...(hasPermission("tickets:read")
-                  ? [
-                      {
-                        to: "/agent",
-                        label: "Agent Workspace",
-                        icon: <Headphones className="h-4 w-4" />,
-                        badge: "Queue",
-                      },
-                    ]
-                  : []),
-                ...(hasPermission("escalations:assign")
-                  ? [
-                      {
-                        to: "/supervisor",
-                        label: "Supervisor Ops",
-                        icon: <Activity className="h-4 w-4" />,
-                        badge: "SLA",
-                      },
-                    ]
-                  : []),
-                ...(hasPermission("analytics:read")
-                  ? [
-                      {
-                        to: "/analytics",
-                        label: "Support Analytics",
-                        icon: <BarChart3 className="h-4 w-4" />,
-                        badge: "Live",
-                      },
-                    ]
-                  : []),
-              ],
-            )}
-          {(hasPermission("users:read") || hasPermission("audit:read")) &&
-            renderNavSection(
-              "Administration",
-              [
-                ...(hasPermission("users:read")
-                  ? [
-                      {
-                        to: "/admin/users",
-                        label: "User & Role Access",
-                        icon: <Shield className="h-4 w-4" />,
-                        badge: "RBAC",
-                      },
-                    ]
-                  : []),
-                ...(hasPermission("audit:read")
-                  ? [
-                      {
-                        to: "/admin/audit-logs",
-                        label: "Security Audit Logs",
-                        icon: <FileSearch className="h-4 w-4" />,
-                        badge: "Audit",
-                      },
-                    ]
-                  : []),
-              ],
-            )}
-          {renderNavSection("Domain Boundaries", domainBoundaryLinks)}
+          {renderNavSection("Support & AI", supportItems)}
+          {renderNavSection("Support Operations", operationsItems)}
+          {renderNavSection("Administration & Account", adminAndAccountItems)}
         </nav>
       </div>
 
@@ -345,9 +275,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 {user.is_active ? "Active" : "Disabled"}
               </Badge>
             </div>
-            <p className="truncate font-mono text-[11px] text-[#7D8594]">
-              {user.email}
-            </p>
+            <p className="truncate font-mono text-[11px] text-[#7D8594]">{user.email}</p>
             <div className="pt-1">
               <Badge variant="neutral" className="font-mono text-[10px]">
                 {user.role}
@@ -440,9 +368,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               </button>
             )}
             <Badge
-              variant={
-                healthQuery.isLoading ? "neutral" : apiOnline ? "success" : "warning"
-              }
+              variant={healthQuery.isLoading ? "neutral" : apiOnline ? "success" : "warning"}
               dot
             >
               {apiStatusLabel}
@@ -454,9 +380,6 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </Badge>
               </Link>
             )}
-            <Badge variant="neutral" className="hidden md:inline-flex font-mono">
-              {publicEnv.appEnv}
-            </Badge>
           </div>
         </header>
 

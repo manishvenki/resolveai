@@ -455,6 +455,13 @@ export function IssuesEscalationsPage() {
         footer={
           selectedEscalation ? (
             <>
+              {selectedEscalation.ticket_id && hasPermission("tickets:read") && (
+                <Link to={`/tickets/${selectedEscalation.ticket_id}`}>
+                  <Button variant="secondary" size="sm">
+                    Open Support Ticket
+                  </Button>
+                </Link>
+              )}
               <Link to={`/conversations/${selectedEscalation.conversation_id}`}>
                 <Button variant="primary" size="sm">
                   Open Conversation Transcript

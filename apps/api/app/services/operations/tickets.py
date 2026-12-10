@@ -39,6 +39,7 @@ from app.schemas.operations import (
     CreateTicketRequest,
     InternalNoteRequest,
     PaginatedTicketsPayload,
+    ProductOverviewPayload,
     SLAPolicyUpdateRequest,
     SupervisorDashboardPayload,
     TicketDetailPayload,
@@ -1204,6 +1205,73 @@ class TicketService:
             window_days=window_days,
             agent_workloads=workloads,
             sla_policy=policy,
+        )
+
+    async def get_product_overview(self, actor: UserRecord) -> ProductOverviewPayload:
+        """Compute genuine role-scoped product overview metrics from live repositories."""
+        my_convs, _ = await self._conv.query_conversations(user_id=actor.id, page=1, page_size=500)
+        my_issues, _ = await self._conv.query_issues(user_id=actor.id, page=1, page_size=500)
+        my_tickets, _ = await self._ops.query_tickets(
+            assigned_agent_id=actor.id, page=1, page_size=500
+        )
+
+        my_active_convs = sum(1 for c in my_convs if c.status == "active")
+        my_resolved = sum(1 for i in my_issues if i.status in {"RESOLVED", "CLOSED"})
+        my_open_tickets = sum(1 for t in my_tickets if t.status in ACTIVE_WORKLOAD_STATUSES)
+
+        if not self._is_supervisor_or_admin(actor):
+            # Support agents receive unassigned queue counts without org escalations/analytics
+            unassigned, _ = await self._ops.query_tickets(
+                unassigned_only=True, page=1, page_size=500
+            )
+            return ProductOverviewPayload(
+                role=actor.role.value,
+                my_active_conversations=my_active_convs,
+                my_resolved_issues=my_resolved,
+                my_open_tickets=my_open_tickets,
+                org_metrics_visible=False,
+                unassigned_tickets=sum(
+                    1 for t in unassigned if t.status in ACTIVE_WORKLOAD_STATUSES
+                ),
+            )
+
+        since = utc_now() - timedelta(days=30)
+        convs = await self._conv.list_conversations_since(since=since, limit=2000)
+        issues = await self._conv.list_issues_since(since=since, limit=2000)
+        escalations = await self._conv.list_escalations_since(since=since, limit=2000)
+        tickets = await self._ops.list_all_tickets_since(since=since, limit=2000)
+        policy = await self._ops.get_sla_policy()
+        workloads = await self.list_agent_workloads()
+        now = utc_now()
+
+        sla_breached = sum(
+            1
+            for t in tickets
+            if t.status not in {"RESOLVED", "CLOSED"}
+            and evaluate_ticket_sla(t, policy, now=now).overall_state == "breached"
+        )
+        return ProductOverviewPayload(
+            role=actor.role.value,
+            my_active_conversations=my_active_convs,
+            my_resolved_issues=my_resolved,
+            my_open_tickets=my_open_tickets,
+            org_metrics_visible=True,
+            active_conversations=sum(1 for c in convs if c.status == "active"),
+            total_tickets=len(tickets),
+            unassigned_tickets=sum(
+                1
+                for t in tickets
+                if t.assigned_agent_id is None and t.status in ACTIVE_WORKLOAD_STATUSES
+            ),
+            open_escalations=sum(1 for e in escalations if e.status not in {"resolved", "closed"}),
+            resolved_issues=sum(1 for i in issues if i.status in {"RESOLVED", "CLOSED"}),
+            ai_resolved_issues=sum(1 for i in issues if i.confirmed_by_customer),
+            human_resolved_tickets=sum(1 for t in tickets if t.status in {"RESOLVED", "CLOSED"}),
+            sla_breached_count=sla_breached,
+            available_agents_count=sum(
+                1 for w in workloads if w.is_active and w.presence_status == "AVAILABLE"
+            ),
+            total_agents_count=sum(1 for w in workloads if w.is_active),
         )
 
     async def get_sla_policy(self) -> SLAPolicyRecord:

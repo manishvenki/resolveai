@@ -1,20 +1,26 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import {
-  ArrowUpRight,
+  Activity,
+  AlertTriangle,
+  BarChart3,
+  Bot,
+  CheckCircle2,
   Cpu,
   Database,
   FileSearch,
+  Headphones,
   KeyRound,
+  MessageSquare,
+  Mic,
   RefreshCw,
   Server,
-  Shield,
+  ShieldCheck,
   Users,
-  Workflow,
 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import type { HealthState, PlatformModuleContract } from "@resolveai/shared";
+import type { HealthState, ProviderHealth } from "@resolveai/shared";
 import {
   Badge,
   type BadgeVariant,
@@ -28,17 +34,19 @@ import {
   ErrorState,
   LoadingState,
   Modal,
-  Table,
-  type TableColumn,
 } from "@/components/ui";
 import { useAuth } from "@/features/auth/AuthContext";
 import { fetchAdminOverview, fetchSystemRbacMatrix } from "@/lib/api/admin";
-import { fetchHealthStatus, fetchSystemModules } from "@/lib/api/system";
+import { ApiClientError } from "@/lib/api/client";
+import { fetchProductOverview } from "@/lib/api/operations";
+import { fetchHealthStatus, verifyAiProvidersLive } from "@/lib/api/system";
 
 function statusToBadge(status: HealthState | string): BadgeVariant {
   switch (status) {
     case "healthy":
       return "success";
+    case "configured":
+      return "info";
     case "degraded":
       return "warning";
     case "unhealthy":
@@ -49,14 +57,19 @@ function statusToBadge(status: HealthState | string): BadgeVariant {
 }
 
 export function OverviewPage() {
-  const { hasPermission } = useAuth();
-  const [selectedModule, setSelectedModule] =
-    useState<PlatformModuleContract | null>(null);
+  const { user, hasPermission } = useAuth();
   const [rbacModalOpen, setRbacModalOpen] = useState(false);
+  const [liveProviders, setLiveProviders] = useState<Record<string, ProviderHealth> | null>(null);
+  const [verifyError, setVerifyError] = useState<string | null>(null);
 
-  const canViewOverview =
-    hasPermission("users:read") || hasPermission("audit:read");
+  const canViewAdminOverview = hasPermission("users:read") || hasPermission("audit:read");
   const canViewSystemRbac = hasPermission("system:read");
+
+  const overviewQuery = useQuery({
+    queryKey: ["ops", "product-overview"],
+    queryFn: fetchProductOverview,
+    retry: 1,
+  });
 
   const healthQuery = useQuery({
     queryKey: ["system-health"],
@@ -64,16 +77,10 @@ export function OverviewPage() {
     retry: 1,
   });
 
-  const modulesQuery = useQuery({
-    queryKey: ["system-modules"],
-    queryFn: fetchSystemModules,
-    retry: 1,
-  });
-
   const adminOverviewQuery = useQuery({
     queryKey: ["admin-overview"],
     queryFn: fetchAdminOverview,
-    enabled: canViewOverview,
+    enabled: canViewAdminOverview,
     retry: 1,
   });
 
@@ -84,63 +91,22 @@ export function OverviewPage() {
     retry: 1,
   });
 
-  const moduleColumns: TableColumn<PlatformModuleContract>[] = [
-    {
-      key: "name",
-      header: "Domain Module",
-      render: (mod) => (
-        <div>
-          <p className="font-medium text-[#F5F7FA]">{mod.name}</p>
-          <p className="font-mono text-xs text-[#7D8594]">{mod.route_prefix}</p>
-        </div>
-      ),
+  const verifyProvidersMutation = useMutation({
+    mutationFn: verifyAiProvidersLive,
+    onSuccess: (res) => {
+      setLiveProviders(res);
+      setVerifyError(null);
     },
-    {
-      key: "readiness",
-      header: "Stage Allocation",
-      render: (mod) => (
-        <Badge
-          variant={
-            mod.readiness === "active"
-              ? "success"
-              : mod.readiness === "planned_stage_2"
-                ? "accent"
-                : "info"
-          }
-        >
-          {mod.readiness === "active"
-            ? "Active"
-            : mod.readiness === "planned_stage_2"
-              ? "Stage 2"
-              : "Stage 3"}
-        </Badge>
-      ),
+    onError: (err) => {
+      setVerifyError(
+        err instanceof ApiClientError ? err.message : "Live provider verification failed.",
+      );
     },
-    {
-      key: "description",
-      header: "Architectural Responsibility",
-      render: (mod) => (
-        <span className="text-xs text-[#9AA2B1]">{mod.description}</span>
-      ),
-    },
-    {
-      key: "action",
-      header: "Contract",
-      className: "text-right",
-      render: (mod) => (
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={(e) => {
-            e.stopPropagation();
-            setSelectedModule(mod);
-          }}
-        >
-          Inspect
-        </Button>
-      ),
-    },
-  ];
+  });
+
+  const ov = overviewQuery.data;
+  const providersMap =
+    liveProviders ?? healthQuery.data?.dependencies.ai_providers ?? {};
 
   return (
     <motion.div
@@ -149,7 +115,7 @@ export function OverviewPage() {
       transition={{ duration: 0.22 }}
       className="space-y-6"
     >
-      {/* Hero Banner */}
+      {/* Product Operations Header */}
       <section className="enterprise-card rounded-2xl p-6 sm:p-8 relative overflow-hidden">
         <div
           className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-[#FF6B2C]/10 blur-3xl"
@@ -159,42 +125,40 @@ export function OverviewPage() {
           <div className="space-y-2.5 max-w-2xl">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="accent" dot>
-                Phase 1 / Stage 3 — RBAC &amp; Administration
+                {user?.role ?? "Workspace"}
               </Badge>
               <Badge variant="neutral" className="font-mono">
-                API v1 Ready
+                Multilingual Support Operations
               </Badge>
             </div>
             <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-white">
-              ResolveAI Platform Foundation
+              ResolveAI Operations Center
             </h1>
             <p className="text-sm leading-relaxed text-[#A1A9B8]">
-              Enterprise monorepo architecture, provider-independent AI interfaces,
-              MongoDB PyMongo Async lifecycle management, and strict security
-              boundaries prepared for multilingual voice support and autonomous
-              issue resolution.
+              Intelligent voice support, grounded knowledge resolution, SLA-tracked human
+              escalations, and live support performance metrics across your workspace.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <Button
               variant="secondary"
               size="md"
               leftIcon={<RefreshCw className="h-4 w-4" />}
               isLoading={
+                overviewQuery.isFetching ||
                 healthQuery.isFetching ||
-                modulesQuery.isFetching ||
                 adminOverviewQuery.isFetching
               }
               onClick={() => {
+                void overviewQuery.refetch();
                 void healthQuery.refetch();
-                void modulesQuery.refetch();
-                if (canViewOverview) {
+                if (canViewAdminOverview) {
                   void adminOverviewQuery.refetch();
                 }
               }}
             >
-              Refresh Status
+              Refresh
             </Button>
             {canViewSystemRbac && (
               <Button
@@ -203,23 +167,150 @@ export function OverviewPage() {
                 leftIcon={<KeyRound className="h-4 w-4" />}
                 onClick={() => setRbacModalOpen(true)}
               >
-                RBAC Matrix
+                Role Permissions
               </Button>
             )}
-            <Link to="/design-system">
-              <Button
-                variant="primary"
-                size="md"
-                rightIcon={<ArrowUpRight className="h-4 w-4" />}
-              >
-                Explore UI System
+            {hasPermission("conversations:write") && (
+              <Link to="/voice">
+                <Button variant="primary" size="md" leftIcon={<Mic className="h-4 w-4" />}>
+                  Launch Voice Support
+                </Button>
+              </Link>
+            )}
+          </div>
+        </div>
+
+        {/* Role-Aware Quick Actions */}
+        <div className="relative mt-6 flex flex-wrap gap-2 border-t border-[#222630] pt-4">
+          {hasPermission("tickets:read") && (
+            <Link to="/agent">
+              <Button variant="ghost" size="sm" leftIcon={<Headphones className="h-3.5 w-3.5" />}>
+                Agent Workspace
               </Button>
             </Link>
-          </div>
+          )}
+          {hasPermission("escalations:assign") && (
+            <Link to="/supervisor">
+              <Button variant="ghost" size="sm" leftIcon={<Activity className="h-3.5 w-3.5" />}>
+                Supervisor Operations
+              </Button>
+            </Link>
+          )}
+          {hasPermission("analytics:read") && (
+            <Link to="/analytics">
+              <Button variant="ghost" size="sm" leftIcon={<BarChart3 className="h-3.5 w-3.5" />}>
+                Support Analytics
+              </Button>
+            </Link>
+          )}
+          {hasPermission("knowledge:read") && (
+            <Link to="/knowledge">
+              <Button variant="ghost" size="sm" leftIcon={<Bot className="h-3.5 w-3.5" />}>
+                Knowledge Base
+              </Button>
+            </Link>
+          )}
         </div>
       </section>
 
-      {/* Live Infrastructure Readiness */}
+      {/* Real Operational Metrics */}
+      {overviewQuery.isLoading ? (
+        <LoadingState
+          title="Loading operational overview"
+          description="Querying live conversations, support tickets, escalations, and SLA metrics..."
+        />
+      ) : overviewQuery.isError ? (
+        <ErrorState
+          title="Unable to load operational overview"
+          message={
+            overviewQuery.error instanceof Error
+              ? overviewQuery.error.message
+              : "Could not retrieve operational counts."
+          }
+          onRetry={() => void overviewQuery.refetch()}
+        />
+      ) : ov ? (
+        <section className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <Card>
+              <CardHeader>
+                <CardDescription className="flex items-center gap-1.5">
+                  <MessageSquare className="h-3.5 w-3.5 text-[#FF6B2C]" />
+                  {ov.org_metrics_visible ? "Active Conversations (30d)" : "My Active Conversations"}
+                </CardDescription>
+                <CardTitle className="text-3xl font-semibold text-white">
+                  {ov.org_metrics_visible ? (ov.active_conversations ?? 0) : ov.my_active_conversations}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="text-xs text-[#8D96A6]">
+                Personal active sessions: {ov.my_active_conversations}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardDescription className="flex items-center gap-1.5">
+                  <Headphones className="h-3.5 w-3.5 text-[#FF6B2C]" />
+                  {ov.org_metrics_visible ? "Support Tickets (30d)" : "Unassigned Queue"}
+                </CardDescription>
+                <CardTitle className="text-3xl font-semibold text-white">
+                  {ov.org_metrics_visible ? (ov.total_tickets ?? 0) : (ov.unassigned_tickets ?? 0)}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="text-xs text-[#8D96A6]">
+                {ov.org_metrics_visible
+                  ? `${ov.unassigned_tickets ?? 0} unassigned · ${ov.my_open_tickets} assigned to you`
+                  : `${ov.my_open_tickets} active tickets assigned to you`}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardDescription className="flex items-center gap-1.5">
+                  <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
+                  {ov.org_metrics_visible ? "Pending Escalations & SLAs" : "My Resolved Issues"}
+                </CardDescription>
+                <CardTitle className="text-3xl font-semibold text-white">
+                  {ov.org_metrics_visible ? (ov.open_escalations ?? 0) : ov.my_resolved_issues}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="text-xs text-[#8D96A6]">
+                {ov.org_metrics_visible
+                  ? `${ov.sla_breached_count ?? 0} active SLA breaches`
+                  : "Confirmed resolutions on your support threads"}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardDescription className="flex items-center gap-1.5">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                  {ov.org_metrics_visible ? "Resolved (AI vs Human)" : "Agent Availability"}
+                </CardDescription>
+                <CardTitle className="text-3xl font-semibold text-white">
+                  {ov.org_metrics_visible
+                    ? (ov.resolved_issues ?? 0) + (ov.human_resolved_tickets ?? 0)
+                    : ov.my_open_tickets}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="text-xs text-[#8D96A6]">
+                {ov.org_metrics_visible ? (
+                  <span>
+                    {ov.ai_resolved_issues ?? 0} AI confirmed · {ov.human_resolved_tickets ?? 0} human tickets ·{" "}
+                    {ov.available_agents_count ?? 0}/{ov.total_agents_count ?? 0} agents available
+                  </span>
+                ) : (
+                  <Link to="/agent" className="text-[#FF9A6C] hover:underline">
+                    Open Agent Queue &rarr;
+                  </Link>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </section>
+      ) : null}
+
+      {/* Infrastructure & Provider Service Health */}
       {healthQuery.isLoading ? (
         <LoadingState />
       ) : healthQuery.isError ? (
@@ -239,7 +330,7 @@ export function OverviewPage() {
               <div className="flex items-center justify-between">
                 <CardTitle className="flex items-center gap-2">
                   <Server className="h-4 w-4 text-[#FF6B2C]" />
-                  API Gateway
+                  API Service
                 </CardTitle>
                 <Badge variant={statusToBadge(healthQuery.data.status)} dot>
                   {healthQuery.data.status}
@@ -252,9 +343,7 @@ export function OverviewPage() {
             <CardContent className="space-y-2 text-xs">
               <div className="flex justify-between">
                 <span className="text-[#8D96A6]">Version</span>
-                <span className="font-mono text-[#F5F7FA]">
-                  {healthQuery.data.version}
-                </span>
+                <span className="font-mono text-[#F5F7FA]">{healthQuery.data.version}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-[#8D96A6]">Uptime</span>
@@ -273,15 +362,13 @@ export function OverviewPage() {
                   MongoDB Atlas
                 </CardTitle>
                 <Badge
-                  variant={statusToBadge(
-                    healthQuery.data.dependencies.database.status,
-                  )}
+                  variant={statusToBadge(healthQuery.data.dependencies.database.status)}
                   dot
                 >
                   {healthQuery.data.dependencies.database.status}
                 </Badge>
               </div>
-              <CardDescription>Native PyMongo Async driver</CardDescription>
+              <CardDescription>PyMongo Async database pool</CardDescription>
             </CardHeader>
             <CardContent className="space-y-2 text-xs">
               <div className="flex justify-between gap-2">
@@ -300,127 +387,56 @@ export function OverviewPage() {
 
           <Card>
             <CardHeader>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <CardTitle className="flex items-center gap-2">
                   <Cpu className="h-4 w-4 text-[#FF6B2C]" />
-                  AI Provider Contracts
+                  Voice &amp; AI Providers
                 </CardTitle>
-                <Badge variant="info">Abstractions Ready</Badge>
+                {canViewSystemRbac && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    isLoading={verifyProvidersMutation.isPending}
+                    onClick={() => verifyProvidersMutation.mutate()}
+                  >
+                    Verify Live
+                  </Button>
+                )}
               </div>
-              <CardDescription>Gemini, Groq Whisper &amp; Piper TTS</CardDescription>
+              <CardDescription>Gemini LLM, Groq Whisper STT &amp; Piper TTS</CardDescription>
             </CardHeader>
             <CardContent className="space-y-2 text-xs">
-              {Object.values(healthQuery.data.dependencies.ai_providers).map(
-                (provider) => (
+              {verifyError && <p className="text-[11px] text-[#FCA5A5]">{verifyError}</p>}
+              {Object.values(providersMap).length === 0 ? (
+                <p className="text-[#7D8594]">No provider health records returned.</p>
+              ) : (
+                Object.values(providersMap).map((provider) => (
                   <div
                     key={provider.provider_id}
                     className="flex items-center justify-between gap-2"
+                    title={provider.detail}
                   >
-                    <span className="font-mono text-[#C7CEDB]">
-                      {provider.provider_id}
-                    </span>
-                    <Badge variant={statusToBadge(provider.status)}>
-                      {provider.status}
-                    </Badge>
+                    <span className="font-mono text-[#C7CEDB]">{provider.provider_id}</span>
+                    <Badge variant={statusToBadge(provider.status)}>{provider.status}</Badge>
                   </div>
-                ),
+                ))
               )}
             </CardContent>
           </Card>
         </section>
       ) : null}
 
-      {/* Architectural Guarantees */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Shield className="h-4 w-4 text-[#FF6B2C]" />
-              Security Foundation
-            </CardTitle>
-            <CardDescription>
-              Zero-secret repository posture and hardened HTTP defaults
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-1.5 text-xs text-[#A1A9B8]">
-            <p>• Backend-only API secrets via Pydantic SecretStr settings</p>
-            <p>• Explicit CORS allowlists rejecting wildcard credentials</p>
-            <p>• Standardized error envelopes masking internal stack traces</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Workflow className="h-4 w-4 text-[#FF6B2C]" />
-              Realtime &amp; Service Boundaries
-            </CardTitle>
-            <CardDescription>
-              Clean separation between transport, services, and data layers
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-1.5 text-xs text-[#A1A9B8]">
-            <p>• Versioned REST API under /api/v1 with request correlation IDs</p>
-            <p>• WebSocket connection manager prepared for Stage 2 audio</p>
-            <p>• Provider-independent LLM, STT, and TTS interfaces</p>
-          </CardContent>
-        </Card>
-      </section>
-
-      {/* Registered Domain Boundaries Table */}
-      <section className="space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base font-semibold text-white">
-              Registered Domain Module Boundaries
-            </h2>
-            <p className="text-xs text-[#8D96A6]">
-              Reserved service prefixes exposed by the API without placeholder logic.
-            </p>
-          </div>
-          {modulesQuery.data && (
-            <Badge variant="neutral" className="font-mono self-start sm:self-auto">
-              {modulesQuery.data.modules.length} modules registered
-            </Badge>
-          )}
-        </div>
-
-        {modulesQuery.isLoading ? (
-          <LoadingState
-            title="Loading module registry"
-            description="Retrieving registered API v1 boundaries..."
-          />
-        ) : modulesQuery.isError ? (
-          <ErrorState
-            title="Failed to load module registry"
-            message={
-              modulesQuery.error instanceof Error
-                ? modulesQuery.error.message
-                : "Could not retrieve module registry."
-            }
-            onRetry={() => void modulesQuery.refetch()}
-          />
-        ) : (
-          <Table
-            columns={moduleColumns}
-            data={modulesQuery.data?.modules ?? []}
-            rowKey={(row) => row.id}
-            onRowClick={(row) => setSelectedModule(row)}
-          />
-        )}
-      </section>
-
-      {/* Administrative Organization Overview (SUPER_ADMIN / SUPERVISOR) */}
-      {canViewOverview && (
+      {/* Administrative Organization Overview (SUPERVISOR / SUPER_ADMIN) */}
+      {canViewAdminOverview && (
         <section className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h2 className="text-lg font-semibold text-white">
-                Organization Access &amp; Security Overview
+                Organization Access &amp; Security Governance
               </h2>
               <p className="text-xs text-[#8D96A6]">
-                Real-time MongoDB aggregations across user lifecycle states, RBAC roles,
-                and recorded security events.
+                Real-time MongoDB aggregations across user lifecycle states, RBAC roles, and
+                recorded security events.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -433,7 +449,11 @@ export function OverviewPage() {
               )}
               {hasPermission("audit:read") && (
                 <Link to="/admin/audit-logs">
-                  <Button variant="secondary" size="sm" leftIcon={<FileSearch className="h-3.5 w-3.5" />}>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={<FileSearch className="h-3.5 w-3.5" />}
+                  >
                     View Audit Trail
                   </Button>
                 </Link>
@@ -528,9 +548,12 @@ export function OverviewPage() {
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <Card>
                   <CardHeader>
-                    <CardTitle className="text-sm">Recent Security Events</CardTitle>
+                    <CardTitle className="text-sm flex items-center gap-2">
+                      <ShieldCheck className="h-4 w-4 text-[#FF6B2C]" />
+                      Recent Security Events
+                    </CardTitle>
                     <CardDescription>
-                      Latest recorded authentication &amp; token security actions.
+                      Latest recorded authentication &amp; session security actions.
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
@@ -547,9 +570,7 @@ export function OverviewPage() {
                             className="flex items-center justify-between gap-3 rounded-lg border border-[#222630] bg-[#0F1115] px-3 py-2 text-xs"
                           >
                             <div className="min-w-0">
-                              <p className="font-mono text-[#F5F7FA] truncate">
-                                {evt.event_type}
-                              </p>
+                              <p className="font-mono text-[#F5F7FA] truncate">{evt.event_type}</p>
                               <p className="text-[11px] text-[#7D8594]">
                                 {new Date(evt.created_at).toLocaleString()}
                               </p>
@@ -576,7 +597,7 @@ export function OverviewPage() {
                   <CardHeader>
                     <CardTitle className="text-sm">Recent Administrative Activity</CardTitle>
                     <CardDescription>
-                      Role updates, lifecycle changes, and session revocations.
+                      Role updates, lifecycle changes, and ticket assignments.
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
@@ -593,9 +614,7 @@ export function OverviewPage() {
                             className="flex items-center justify-between gap-3 rounded-lg border border-[#222630] bg-[#0F1115] px-3 py-2 text-xs"
                           >
                             <div className="min-w-0">
-                              <p className="font-mono text-[#F5F7FA] truncate">
-                                {evt.event_type}
-                              </p>
+                              <p className="font-mono text-[#F5F7FA] truncate">{evt.event_type}</p>
                               <p className="text-[11px] text-[#7D8594] truncate">
                                 {evt.actor_role ?? "SYSTEM"} ·{" "}
                                 {new Date(evt.created_at).toLocaleString()}
@@ -675,56 +694,6 @@ export function OverviewPage() {
             )}
           </div>
         ) : null}
-      </Modal>
-
-      <Modal
-        open={selectedModule !== null}
-        onClose={() => setSelectedModule(null)}
-        title={selectedModule?.name ?? "Module Boundary"}
-        description={selectedModule?.route_prefix}
-        footer={
-          <>
-            <Button variant="secondary" size="sm" onClick={() => setSelectedModule(null)}>
-              Close
-            </Button>
-            {selectedModule && (
-              <Link
-                to={`/modules/${selectedModule.id}`}
-                onClick={() => setSelectedModule(null)}
-              >
-                <Button variant="primary" size="sm">
-                  Open Boundary View
-                </Button>
-              </Link>
-            )}
-          </>
-        }
-      >
-        {selectedModule && (
-          <div className="space-y-3">
-            <div className="flex items-center justify-between rounded-lg border border-[#232730] bg-[#0F1115] px-3.5 py-2.5">
-              <span className="text-xs text-[#8D96A6]">Target Implementation</span>
-              <Badge
-                variant={
-                  selectedModule.readiness === "active"
-                    ? "success"
-                    : selectedModule.readiness === "planned_stage_2"
-                      ? "accent"
-                      : "info"
-                }
-              >
-                {selectedModule.readiness === "active"
-                  ? "Active"
-                  : selectedModule.readiness === "planned_stage_2"
-                    ? "Stage 2"
-                    : "Stage 3"}
-              </Badge>
-            </div>
-            <p className="text-xs leading-relaxed text-[#C7CEDB]">
-              {selectedModule.description}
-            </p>
-          </div>
-        )}
       </Modal>
     </motion.div>
   );

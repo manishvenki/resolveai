@@ -366,6 +366,16 @@ async def test_scenario_b_escalation_ticket_handoff_lock_notes_isolation_and_res
     assert analytics["human_resolved_tickets"] == 1
     assert analytics["customer_confirmed_ai_resolutions_count"] == 0
 
+    # Product Overview endpoint reflects real operational metrics scoped by role
+    agent_ov = client.get("/api/v1/ops/product-overview", headers=a1_h).json()["data"]
+    assert agent_ov["org_metrics_visible"] is False
+    assert agent_ov["open_escalations"] is None
+
+    sup_ov = client.get("/api/v1/ops/product-overview", headers=sup_h).json()["data"]
+    assert sup_ov["org_metrics_visible"] is True
+    assert sup_ov["total_tickets"] == 1
+    assert sup_ov["human_resolved_tickets"] == 1
+
     # 8. Invalid jump after CLOSED rejected; explicit handoff-to-ai unlocks AI replies
     assert (
         client.patch(

@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 
-Write-Host "=== ResolveAI Stage 1 Full Verification ===" -ForegroundColor Cyan
+Write-Host "=== ResolveAI Full Verification ===" -ForegroundColor Cyan
 
 Write-Host "`n[1/5] Checking shared TypeScript contracts..." -ForegroundColor Yellow
 npm run typecheck --workspace=@resolveai/shared
@@ -34,4 +34,4 @@ Write-Host "`n[4/5] Running secret hygiene scan..." -ForegroundColor Yellow
 & .\scripts\check-secrets.ps1
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "`n[5/5] All Stage 1 checks passed!" -ForegroundColor Green
+Write-Host "`n[5/5] All ResolveAI verification checks passed!" -ForegroundColor Green

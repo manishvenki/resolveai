@@ -128,7 +128,7 @@ class IssueResolutionRecord(BaseModel):
 
 
 class EscalationRecord(BaseModel):
-    """Persistent human-agent handoff record queued for Stage 4/Prompt 3 operations."""
+    """Persistent human-agent handoff record queued for support operations."""
 
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     conversation_id: str

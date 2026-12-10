@@ -2,56 +2,48 @@
 
 **Intelligent Voice Support & Autonomous Issue Resolution**
 
-ResolveAI is a complete, locally runnable enterprise AI-powered multilingual voice support, autonomous issue resolution, and human support operations platform built across a clean TypeScript + Python monorepo.
+ResolveAI is an enterprise AI-powered multilingual voice support, autonomous issue resolution, and human support operations platform engineered with React 19, TypeScript, FastAPI, MongoDB Atlas, Gemini, Groq Whisper, and Piper TTS.
 
 ---
 
-## Core Capabilities
+## Product Overview & Real Features
 
-1. **Authentication, Security & RBAC Governance**:
-   - Argon2id credential registration & login, single-use SHA-256 verification and password-reset links via STARTTLS SMTP, and Google Identity Services ID-token authentication (`google-auth`).
-   - Short-lived `HS256` access JWTs held solely in browser memory, `HttpOnly` rotating refresh cookies with session-family reuse detection, double-submit CSRF tokens, distributed MongoDB rate limiting, and append-only redacted security audit logs (`security_audit_logs`).
-   - Centralized backend RBAC (`SUPER_ADMIN`, `SUPERVISOR`, `SUPPORT_AGENT`) with server-side directory pagination, user lifecycle controls, last-active-`SUPER_ADMIN` protection, and session revocation.
-2. **Multilingual Voice Intelligence, RAG & Autonomous Resolution**:
-   - Turn-based Speech-to-Text via Groq Whisper (`whisper-large-v3-turbo`), localized neural Text-to-Speech via offline Piper ONNX voice models (`en`, `hi`, `ta`, `kn`, `ml`, `te`), and structured reasoning via Gemini (`gemini-3.5-flash-lite`).
-   - Role-governed Knowledge Base CRUD & publishing lifecycle (`knowledge_articles`) with MongoDB `$text` + lexical fallback RAG retrieval (`<knowledge_context>` injection boundaries).
-   - Autonomous issue classification and guided resolution lifecycle (`NEW` → `UNDERSTANDING` → `INVESTIGATING` → `AWAITING_CUSTOMER` → `RESOLUTION_PROPOSED` → `RESOLVED` / `ESCALATED` → `CLOSED`), plus authenticated realtime `/api/v1/ws/voice/{conversation_id}`.
-3. **Human Support Operations, Handoff Lock, SLA & Analytics**:
-   - Seamless AI-to-human escalation creating linked `support_tickets` (`OPEN` → `ASSIGNED` → `IN_PROGRESS` → `WAITING_FOR_CUSTOMER` / `WAITING_INTERNAL` → `RESOLVED` → `REOPENED` → `CLOSED`) with atomic claim/assignment and strict `handling_mode="human"` lock preventing autonomous AI replies until an explicit authorized handoff back to AI.
-   - Strictly isolated `ticket_internal_notes` never exposed to customer conversation views or customer-facing AI prompts.
-   - Elapsed-time UTC SLA policy targets (excluding waiting pauses), persistent in-app notifications (`notifications`) pushed over authenticated `/api/v1/ws/operations`, agent presence & live workload tracking (`agent_presence`), advisory `AI Agent Assist` drafts for human review, and server-aggregated analytics (`issues_by_category`, `ai_proposed_resolutions_count`, `customer_confirmed_ai_resolutions_count`, `human_resolved_tickets`) with formula-injection-safe CSV export.
+- **Enterprise Authentication & RBAC Governance**:
+  - Email/password registration and login with Argon2id hashing (`argon2-cffi`), STARTTLS SMTP single-use verification and password-reset links, and Google Identity Services ID-token authentication (`google-auth`).
+  - Short-lived `HS256` access JWTs held in browser memory only, `HttpOnly` rotating refresh cookies (`resolveai_refresh`) with family reuse detection, double-submit CSRF protection (`X-CSRF-Token`), distributed MongoDB rate limiting, and append-only redacted security audit logs (`security_audit_logs`).
+  - Administrative directory with server-side search/filtering/pagination, role assignment, lifecycle status transitions (`active`, `suspended`, `deactivated`), active session inspection/revocation, and last-active-`SUPER_ADMIN` protections.
+- **Multilingual Voice Support & Autonomous Issue Resolution**:
+  - Turn-based speech transcription via Groq Whisper (`whisper-large-v3-turbo`), structured multilingual reasoning via Gemini (`gemini-3.5-flash-lite`), and offline neural audio synthesis via local Piper ONNX voice models across **English, Hindi, Tamil, Kannada, Malayalam, and Telugu**.
+  - Knowledge Base management (`knowledge_articles`) with draft/published/archived lifecycle, weighted MongoDB `$text` search + lexical fallback retrieval, and `<knowledge_context>` grounding boundaries.
+  - Autonomous resolution tracking (`NEW` → `UNDERSTANDING` → `INVESTIGATING` → `AWAITING_CUSTOMER` → `RESOLUTION_PROPOSED` → `RESOLVED` / `ESCALATED` → `CLOSED`), explicit customer confirmation gates, and persistent human escalation handoffs with live `/api/v1/ws/voice/{conversation_id}` WebSocket updates.
+- **Human Support Operations, Handoff Lock, SLAs & Analytics**:
+  - Unified Agent Workspace (`/agent`) and Ticket Detail view (`/tickets/:ticketId`) with atomic ticket claiming, supervisor assignment/reassignment, centralized lifecycle transitions, SLA tracking, and strictly isolated staff `ticket_internal_notes`.
+  - Enforced AI-to-human ownership lock (`handling_mode="human"`): autonomous AI auto-replies stop when a ticket is handled by a human until an explicit authorized `handoff-to-ai` action.
+  - Elapsed-time UTC SLA policy targets (excluding waiting pauses), agent presence (`AVAILABLE`, `BUSY`, `AWAY`, `OFFLINE`) & workload monitoring, persistent notifications pushed over authenticated `/api/v1/ws/operations`, advisory `AI Agent Assist` drafts for human review, Supervisor Operations (`/supervisor`), and server-aggregated Analytics (`/analytics`) with formula-injection-safe CSV export.
 
 ---
 
-## Architecture & Technology Stack
+## Architecture Diagram
 
 ```mermaid
 flowchart LR
-  User["Browser Client (React 19 + Vite)"] -->|"Bearer JWT (Memory) + HttpOnly Refresh Cookie"| Web["apps/web"]
-  Web -->|"/api/v1 REST + WebSockets"| API["apps/api (FastAPI + Pydantic v2)"]
-  API -->|"pymongo AsyncMongoClient (15 Collections)"| DB[("MongoDB Atlas")]
-  API -->|"Structured Reasoning + Agent Assist"| Gemini["Gemini API"]
-  API -->|"Turn-Based Audio STT"| Groq["Groq Whisper API"]
-  API -->|"Local Neural ONNX TTS (en/hi/ta/kn/ml/te)"| Piper["Piper TTS"]
-  API -->|"ID Token Verification + SMTP Links"| AuthExt["Google OAuth & SMTP"]
+  User["Browser Client (React 19 + Vite)"] -->|"Bearer JWT (Memory) + HttpOnly Cookie + CSRF"| Web["apps/web"]
+  Web -->|"/api/v1 REST + WebSockets (/ws/voice, /ws/operations)"| API["apps/api (FastAPI + Pydantic v2)"]
+  API -->|"pymongo.AsyncMongoClient (15 Collections)"| DB[("MongoDB Atlas")]
+  API -->|"Structured Inference & Agent Assist"| Gemini["Gemini API"]
+  API -->|"Turn-Based Audio Transcription"| Groq["Groq Whisper API"]
+  API -->|"Offline Neural ONNX TTS (en/hi/ta/kn/ml/te)"| Piper["Piper TTS"]
+  API -->|"JWKS Verification & STARTTLS Links"| AuthExt["Google OAuth & SMTP"]
 ```
 
-### Frontend (`apps/web`)
-- **React 19** + **TypeScript** + **Vite** + **Tailwind CSS v4**
-- **React Router v7** (`ProtectedRoute`, `PublicOnlyRoute`, role-aware sidebar & routes: `/voice`, `/conversations`, `/knowledge`, `/escalations`, `/agent`, `/tickets/:ticketId`, `/supervisor`, `/analytics`, `/admin/users`, `/admin/audit-logs`, `/profile`)
-- **TanStack Query v5** with live WebSocket cache invalidation (`/api/v1/ws/operations` & `/api/v1/ws/voice/{conversation_id}`)
-- **Vitest** + **React Testing Library**
+---
 
-### Backend (`apps/api`)
-- **Python 3.13** + **FastAPI** + **Pydantic v2** (`pydantic-settings`)
-- **Argon2id** (`argon2-cffi`), **PyJWT**, **google-auth**, **aiosmtplib**
-- **MongoDB Atlas** via **native PyMongo Async (`pymongo.AsyncMongoClient`)**
-- **AI Providers**: `GeminiLLMProvider`, `GroqWhisperSTTProvider`, `PiperTTSProvider` (`piper-tts` / `PiperVoice`) behind provider-independent interfaces
+## Technology Stack
 
-### Infrastructure & Shared Contracts
-- **Shared Contracts**: `packages/shared` (`@resolveai/shared`)
-- **Containers & CI**: `Dockerfile` / `docker-compose.yml`, `.github/workflows/ci.yml`
-- **PaaS Templates (optional)**: `apps/web/vercel.json`, `render.yaml`
+- **Frontend (`apps/web`)**: React 19, TypeScript, Vite, Tailwind CSS v4, React Router v7, TanStack Query v5, Framer Motion, Lucide React, Vitest + React Testing Library.
+- **Backend (`apps/api`)**: Python 3.13, FastAPI, Pydantic v2, Argon2id (`argon2-cffi`), PyJWT, `google-auth`, `aiosmtplib`, PyMongo Async (`pymongo`), `httpx`, `piper-tts`, Ruff, Mypy, Pytest.
+- **Database**: MongoDB Atlas (`pymongo.AsyncMongoClient`, 15 indexed collections).
+- **Shared Contracts (`packages/shared`)**: TypeScript interfaces and platform capability descriptors (`@resolveai/shared`).
 
 ---
 
@@ -60,17 +52,17 @@ flowchart LR
 ```text
 resolveai/
 ├── apps/
-│   ├── web/                  # React 19 + TypeScript + Voice, Agent, Supervisor & Admin UI
-│   └── api/                  # FastAPI + Pydantic v2 + Auth/RBAC + Voice/AI + Support Ops
+│   ├── web/                     # React 19 + Vite frontend application
+│   └── api/                     # FastAPI backend API, services, repositories & CLI tools
 ├── packages/
-│   └── shared/               # Shared TypeScript contracts & module manifests
+│   └── shared/                  # Shared TypeScript contracts & module catalog
 ├── docs/
-│   ├── architecture.md       # System topology, 15 MongoDB collections, RBAC & SLA ADRs
-│   └── api-conventions.md    # Envelope, REST endpoints, WS events & canonical error codes
+│   ├── architecture.md          # System topology, 15 MongoDB collections, RBAC & ADRs
+│   └── api-conventions.md       # REST/WS API contracts, envelope & canonical error codes
 ├── scripts/
-│   ├── check-secrets.ps1     # Secret, .env, & key leak scanner
-│   └── verify-all.ps1        # Full local verification runner
-├── .github/workflows/ci.yml  # Automated lint, typecheck, test, & build pipeline
+│   ├── check-secrets.ps1        # Git secret & .env leak hygiene scanner
+│   └── verify-all.ps1           # Full local verification script
+├── .github/workflows/ci.yml     # GitHub Actions CI workflow
 ├── docker-compose.yml
 ├── CONTRIBUTING.md
 ├── SECURITY.md
@@ -79,26 +71,20 @@ resolveai/
 
 ---
 
-## Local Development Setup
+## Prerequisites
 
-### 1. Install Dependencies
+- **Node.js 20+** and **npm**
+- **Python 3.13+** with virtual environment tooling (`venv`)
+- **MongoDB Atlas** cluster (or compatible MongoDB replica set)
+- **Google Cloud OAuth 2.0 Web Client ID** (optional for Google Sign-In)
+- **SMTP Relay Credentials** (e.g., Gmail App Password with STARTTLS on port `587`)
+- **Gemini API Key** & **Groq API Key** (for live LLM & Whisper STT)
 
-Frontend & shared workspaces (from repo root):
+---
 
-```bash
-npm install
-```
+## Environment Configuration
 
-Backend virtual environment (Windows PowerShell from repo root):
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\pip.exe install -r apps\api\requirements-dev.txt
-```
-
-### 2. Configure Local Environment Files
-
-Copy templates to `.env` (`.env` files are gitignored and must never be committed):
+Copy the placeholder templates into local gitignored `.env` files:
 
 ```powershell
 Copy-Item apps\api\.env.example apps\api\.env
@@ -115,27 +101,38 @@ Populate required settings in `apps/api/.env` and `apps/web/.env`:
 
 | Variable | File | Purpose |
 | --- | --- | --- |
-| `MONGODB_URI`, `MONGODB_DATABASE` | `apps/api/.env` | MongoDB Atlas cluster URI & database (`resolveai_dev`) |
+| `MONGODB_URI`, `MONGODB_DATABASE` | `apps/api/.env` | MongoDB Atlas URI & database name (`resolveai_dev`) |
+| `AUTH_ACCESS_TOKEN_SECRET`, `AUTH_REFRESH_TOKEN_SECRET` | `apps/api/.env` | Distinct signing secrets for access and refresh JWTs |
 | `GOOGLE_CLIENT_ID`, `VITE_GOOGLE_CLIENT_ID` | `apps/api/.env` & `apps/web/.env` | Public Google OAuth Web Client ID (never expose Client Secret to `VITE_*`) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL` | `apps/api/.env` | STARTTLS SMTP relay for verification & reset links |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | `apps/api/.env` | Gemini reasoning & Advisory Agent Assist |
 | `GROQ_API_KEY`, `GROQ_WHISPER_MODEL` | `apps/api/.env` | Groq Whisper turn-based STT (`whisper-large-v3-turbo`) |
-| `PIPER_MODELS_DIR` | `apps/api/.env` | Local directory for downloaded `.onnx` voice models (`./models`) |
+| `PIPER_MODELS_DIR` | `apps/api/.env` | Directory for downloaded `.onnx` voice models (`./models`) |
 
-See [apps/api/.env.example](apps/api/.env.example) and [apps/web/.env.example](apps/web/.env.example) for all settings.
+---
 
-### 3. Download Local Piper Multilingual TTS Voice Models
+## Installation & Setup
 
-Download all 6 supported Piper ONNX voices into gitignored `apps/api/models/`:
+### 1. Install Node & Python Dependencies
+
+```powershell
+npm install
+python -m venv .venv
+.\.venv\Scripts\pip.exe install -r apps\api\requirements-dev.txt
+```
+
+### 2. Download Local Piper Voice Models
+
+Download all 6 configured neural TTS voice models into gitignored `apps/api/models/`:
 
 ```powershell
 cd apps\api
 ..\..\.venv\Scripts\python.exe -m app.cli.download_piper_voice --language all
 ```
 
-### 4. Provision the Initial `SUPER_ADMIN`
+### 3. Bootstrap the Initial `SUPER_ADMIN`
 
-Public registration always assigns `SUPPORT_AGENT`. Provision an initial administrator offline:
+Public registration always assigns the unprivileged `SUPPORT_AGENT` role. Provision your initial administrator offline from `apps/api`:
 
 ```powershell
 cd apps\api
@@ -146,38 +143,42 @@ cd apps\api
 
 ## Running Locally
 
-Start the FastAPI backend (from `apps/api`):
+Start the FastAPI backend (`apps/api`):
 
 ```powershell
 ..\..\.venv\Scripts\uvicorn.exe app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-Start the Vite frontend (from repo root):
+Start the Vite frontend (repository root):
 
 ```bash
 npm run dev:web
 ```
 
-- **Frontend Application**: `http://localhost:5173`
-- **Backend API Health**: `http://localhost:8000/api/v1/health`
-- **OpenAPI Interactive Docs (non-production)**: `http://localhost:8000/docs`
+- **Web Application**: `http://localhost:5173`
+- **API Health**: `http://localhost:8000/api/v1/health`
+- **OpenAPI Docs (non-production)**: `http://localhost:8000/docs`
 
 ---
 
 ## Testing & Verification Commands
 
-### Backend (`apps/api`)
+### Complete Verification Script (PowerShell)
 
 ```powershell
+.\scripts\verify-all.ps1
+```
+
+### Individual Commands
+
+```powershell
+# Backend (from apps/api)
 ..\..\.venv\Scripts\ruff.exe check app tests
 ..\..\.venv\Scripts\mypy.exe app tests
 ..\..\.venv\Scripts\pytest.exe -v
 ..\..\.venv\Scripts\pip-audit.exe --local
-```
 
-### Frontend & Shared (`apps/web`, `packages/shared`)
-
-```bash
+# Frontend & Shared (from repository root)
 npm run typecheck --workspace=@resolveai/shared
 npm run typecheck:web
 npm run lint:web
@@ -186,34 +187,43 @@ npm run build:web
 npm audit --audit-level=high
 ```
 
-### Full Local CI Runner (Windows PowerShell)
+---
 
-```powershell
-.\scripts\verify-all.ps1
-```
+## Roles & Permissions
+
+| Role | Scope & Core Capabilities |
+| --- | --- |
+| `SUPPORT_AGENT` | Voice/text conversations, conversation history, Knowledge Base reading, claiming & resolving own/unassigned tickets, internal notes on handled tickets, presence updates, notifications, advisory AI Agent Assist, personal sessions/profile. |
+| `SUPERVISOR` | All `SUPPORT_AGENT` capabilities plus Knowledge Base authoring/publishing, full escalation & ticket assignment/reassignment, SLA policy configuration, agent workload/presence dashboard, support analytics & CSV export, `SUPPORT_AGENT`-scoped user/session inspection, and live provider diagnostics. |
+| `SUPER_ADMIN` | Full organization administration, user creation/role assignment/suspension/activation (protected by last-active-`SUPER_ADMIN` guards), unrestricted session revocation, security audit logs (`/admin/audit-logs`), RBAC permission matrix, and all support operations capabilities. |
 
 ---
 
-## Verification Status & Honest Limitations
+## Supported Languages
 
-| Area | Status | Observed Details |
-| --- | --- | --- |
-| Backend Quality Gates & Pytest | **PASSED** | `ruff check`, `mypy` (99 source files, 0 issues), and `pytest` (`44/44` passed) covering auth, RBAC, voice/RAG, Mongo index definitions, and E2E Support Operations Scenarios A–D |
-| Frontend TypeScript, ESLint, Vitest & Build | **PASSED** | `@resolveai/shared` typecheck, `tsc -b --noEmit`, `eslint` (0 errors), `vitest` (`16/16` passed across auth, admin, voice/KB, and support operations suites), and production Vite build |
-| Live Multilingual Piper TTS (`en`, `hi`, `ta`, `kn`, `ml`, `te`) | **PASSED** | Local ONNX models installed in gitignored `apps/api/models/` (`en_US-lessac-medium`, `hi_IN-rohan-medium`, `ta_IN-google-medium`, `kn_IN-google-medium`, `ml_IN-meera-medium`, `te_IN-maya-medium`) synthesized valid `RIFF` WAV outputs (`22050 Hz`) |
-| Live MongoDB Atlas (`resolveai_dev`) & Provider Readiness | **PASSED** | Connected (`MONGO_READY: True`), verified all 15 collections & indexes (`support_tickets`, `ticket_internal_notes`, `sla_policies`, `agent_presence`, `notifications`, plus auth/voice collections), and confirmed Gemini + Groq Whisper + Piper provider readiness |
-| Live Interactive Chrome Browser Run | **NOT EXECUTED** | Chrome DevTools remote debugging unavailable on host; frontend UI verified via Vitest + React Testing Library integration specs (`16/16`) rather than live browser clicking |
+ResolveAI supports **6 configured languages** across Groq Whisper STT, Gemini reasoning, and local Piper neural TTS:
 
-### Documented Operational Limitations
+- **English (`en`)** — `en_US-lessac-medium`
+- **Hindi (`hi`)** — `hi_IN-rohan-medium`
+- **Tamil (`ta`)** — `ta_IN-google-medium`
+- **Kannada (`kn`)** — `kn_IN-google-medium`
+- **Malayalam (`ml`)** — `ml_IN-meera-medium`
+- **Telugu (`te`)** — `te_IN-maya-medium`
 
-- **Turn-Based Voice Input**: Speech recognition (`GroqWhisperSTTProvider`) operates turn-by-turn on completed uploaded audio segments rather than continuous bidirectional audio streaming.
-- **Elapsed-Time UTC SLA Calculation**: Response and resolution SLA targets evaluate elapsed UTC wall-clock time minus recorded waiting pauses (`WAITING_FOR_CUSTOMER` / `WAITING_INTERNAL`) without timezone business-hours or holiday calendars.
-- **External AI Provider Quotas**: Live LLM and STT behavior depends on external Gemini and Groq API availability and account quota limits; offline tests validate protocol contracts and error boundaries via test doubles.
+---
+
+## Technical Limitations
+
+1. **Turn-Based Voice Recognition**: Audio transcription (`GroqWhisperSTTProvider`) operates turn-by-turn on recorded uploads (`audio/webm`, `audio/wav`, `audio/ogg`, `audio/mpeg`, `audio/mp4`, `audio/flac`) rather than continuous bidirectional audio streaming.
+2. **Elapsed-Time UTC SLA Tracking**: First-response and resolution SLA targets calculate elapsed UTC wall-clock duration minus cumulative waiting pause intervals (`WAITING_FOR_CUSTOMER` / `WAITING_INTERNAL`); timezone business-hour and holiday calendars are not modeled.
+3. **Host Browser Automation**: Automated tests cover all interactive workflows via Vitest + React Testing Library (`17/17`) and live local HTTP proxy/API checks verified `:5173` and `:8000`, while host Chrome DevTools remote debugging was unavailable during final browser automation attempts.
+4. **Live Provider Dependencies**: Live LLM/STT responses require valid Gemini and Groq API keys and active upstream quota; lightweight `/api/v1/health` reports configured remote APIs as `configured` until active verification via `POST /api/v1/system/verify-providers` or live turn execution.
 
 ---
 
 ## Security & Contributing
 
-- Review [SECURITY.md](SECURITY.md) for authentication, RBAC, handoff lock, internal-note isolation, and CSV formula sanitization controls.
-- Review [docs/architecture.md](docs/architecture.md) and [docs/api-conventions.md](docs/api-conventions.md) for architecture and API documentation.
-- Review [CONTRIBUTING.md](CONTRIBUTING.md) before contributing.
+- [SECURITY.md](SECURITY.md) — Authentication, RBAC, handoff lock, internal-note isolation, CSV sanitization, and vulnerability reporting.
+- [docs/architecture.md](docs/architecture.md) — Detailed system topology, MongoDB indexes, SLA engine, and RBAC matrix.
+- [docs/api-conventions.md](docs/api-conventions.md) — Endpoint specifications, standard `ApiResponse<T>` envelope, and WebSocket contracts.
+- [CONTRIBUTING.md](CONTRIBUTING.md) — Development workflow and PR checks.

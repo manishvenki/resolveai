@@ -4,7 +4,6 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom
 import { AppShell } from "@/components/layout/AppShell";
 import { AuditLogsPage } from "@/features/admin/AuditLogsPage";
 import { UserManagementPage } from "@/features/admin/UserManagementPage";
-import { ModuleBoundaryPage } from "@/features/architecture/ModuleBoundaryPage";
 import { AgentWorkspacePage } from "@/features/operations/AgentWorkspacePage";
 import { AnalyticsPage } from "@/features/operations/AnalyticsPage";
 import { SupervisorDashboardPage } from "@/features/operations/SupervisorDashboardPage";
@@ -23,7 +22,6 @@ import { RegisterPage } from "@/features/auth/pages/RegisterPage";
 import { ResetPasswordPage } from "@/features/auth/pages/ResetPasswordPage";
 import { UnauthorizedPage } from "@/features/auth/pages/UnauthorizedPage";
 import { VerifyEmailPage } from "@/features/auth/pages/VerifyEmailPage";
-import { DesignSystemPage } from "@/features/design-system/DesignSystemPage";
 import { OverviewPage } from "@/features/overview/OverviewPage";
 import { ProfilePage } from "@/features/profile/ProfilePage";
 import { EnvironmentPage } from "@/features/settings/EnvironmentPage";
@@ -76,9 +74,14 @@ export function AppRoutes() {
       <Route element={<AuthenticatedShellLayout />}>
         <Route path="/" element={<OverviewPage />} />
         <Route path="/profile" element={<ProfilePage />} />
-        <Route path="/design-system" element={<DesignSystemPage />} />
-        <Route path="/environment" element={<EnvironmentPage />} />
-        <Route path="/modules/:moduleId" element={<ModuleBoundaryPage />} />
+        <Route
+          path="/environment"
+          element={
+            <ProtectedRoute allowedPermissions={["system:read"]}>
+              <EnvironmentPage />
+            </ProtectedRoute>
+          }
+        />
         <Route path="/unauthorized" element={<UnauthorizedPage />} />
         <Route
           path="/voice"

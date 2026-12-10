@@ -45,33 +45,6 @@ def _client_metadata(request: Request, rate_limiter: RateLimiterDep) -> tuple[st
     return user_agent, ip_address
 
 
-@router.get(
-    "/boundary",
-    response_model=ApiResponse[dict[str, object]],
-    summary="Authentication module status",
-)
-async def auth_boundary_status(
-    settings: SettingsDep,
-) -> ApiResponse[dict[str, object]]:
-    """Report active Stage 2/3 authentication and RBAC capabilities."""
-    return ok(
-        {
-            "module": {
-                "id": "auth",
-                "name": "Authentication & Access",
-                "route_prefix": f"{settings.api_v1_prefix}/auth",
-                "readiness": "active",
-                "description": (
-                    "Argon2id credentials, Google OAuth, JWTs, audit logging, and RBAC."
-                ),
-            },
-            "status": "active",
-            "google_oauth_configured": bool(settings.google_client_id),
-        },
-        version=settings.app_version,
-    )
-
-
 @router.post(
     "/register",
     status_code=status.HTTP_201_CREATED,
@@ -400,7 +373,7 @@ async def revoke_own_session(
 @router.get(
     "/admin/users",
     response_model=ApiResponse[list[UserPublic]],
-    summary="List platform users (legacy Stage 2 route, SUPER_ADMIN only)",
+    summary="List platform users (SUPER_ADMIN only)",
 )
 async def admin_list_users(
     _admin: Annotated[UserRecord, Depends(require_roles(UserRole.SUPER_ADMIN))],
@@ -414,7 +387,7 @@ async def admin_list_users(
 @router.patch(
     "/admin/users/{user_id}/role",
     response_model=ApiResponse[UserPublic],
-    summary="Assign a platform role to a user (legacy Stage 2 route, SUPER_ADMIN only)",
+    summary="Assign a platform role to a user (SUPER_ADMIN only)",
 )
 async def admin_assign_role(
     request: Request,

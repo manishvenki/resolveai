@@ -24,12 +24,27 @@ from app.schemas.operations import (
     AnalyticsOverviewPayload,
     NotificationPublic,
     PaginatedNotificationsPayload,
+    ProductOverviewPayload,
     SLAPolicyUpdateRequest,
     SupervisorDashboardPayload,
     UpdatePresenceRequest,
 )
 
 router = APIRouter(prefix="/ops", tags=["Support Operations & Analytics"])
+
+
+@router.get(
+    "/product-overview",
+    response_model=ApiResponse[ProductOverviewPayload],
+    summary="Role-scoped real operational overview for authenticated home dashboard",
+)
+async def get_product_overview(
+    actor: Annotated[UserRecord, Depends(require_permissions(Permission.PROFILE_READ))],
+    settings: SettingsDep,
+    ticket_service: TicketServiceDep,
+) -> ApiResponse[ProductOverviewPayload]:
+    payload = await ticket_service.get_product_overview(actor)
+    return ok(payload, version=settings.app_version)
 
 
 @router.get(

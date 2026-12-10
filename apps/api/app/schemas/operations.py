@@ -282,6 +282,26 @@ class AnalyticsOverviewPayload(BaseModel):
     provider_failure_events_count: int
 
 
+class ProductOverviewPayload(BaseModel):
+    """Permission-scoped real operational snapshot for the ResolveAI home dashboard."""
+
+    role: str
+    my_active_conversations: int
+    my_resolved_issues: int
+    my_open_tickets: int
+    org_metrics_visible: bool
+    active_conversations: int | None = None
+    total_tickets: int | None = None
+    unassigned_tickets: int | None = None
+    open_escalations: int | None = None
+    resolved_issues: int | None = None
+    ai_resolved_issues: int | None = None
+    human_resolved_tickets: int | None = None
+    sla_breached_count: int | None = None
+    available_agents_count: int | None = None
+    total_agents_count: int | None = None
+
+
 def format_ticket_number(ticket_id: str, created_at: datetime) -> str:
     """Generate deterministic readable ticket identifier from UTC date + UUID prefix."""
     return f"TKT-{created_at.strftime('%Y%m%d')}-{ticket_id[:6].upper()}"

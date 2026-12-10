@@ -156,9 +156,9 @@ describe("ResolveAI Stage 3 Administration & RBAC UI", () => {
       return apiOk({});
     });
 
-    // Supervisor sees User & Role Access, does NOT see Security Audit Logs
+    // Supervisor sees User & Role Administration, does NOT see Security Audit Logs
     const supView = renderAppAt("/");
-    expect(await screen.findByText(/User & Role Access/i)).toBeInTheDocument();
+    expect(await screen.findByText(/User & Role Administration/i)).toBeInTheDocument();
     expect(screen.queryByText(/Security Audit Logs/i)).not.toBeInTheDocument();
     supView.unmount();
 
@@ -171,7 +171,7 @@ describe("ResolveAI Stage 3 Administration & RBAC UI", () => {
     activeUser = AGENT_USER;
     renderAppAt("/");
     expect(await screen.findByText(/Alex Agent/i)).toBeInTheDocument();
-    expect(screen.queryByText(/User & Role Access/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/User & Role Administration/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Security Audit Logs/i)).not.toBeInTheDocument();
   });
 

@@ -7,63 +7,56 @@
       "name": "Authentication & Access",
       "route_prefix": "/api/v1/auth",
       "readiness": "active",
-      "description": "Argon2id credentials, Google Identity Services OAuth, rotating refresh sessions, and RBAC."
+      "description": "Argon2id credentials, Google OAuth, rotating refresh sessions, and RBAC."
     },
     {
-      "id": "calls",
-      "name": "Voice Call Sessions",
-      "route_prefix": "/api/v1/calls",
-      "readiness": "planned_stage_2",
-      "description": "Real-time bidirectional WebSocket audio streaming and call lifecycle orchestration."
+      "id": "voice",
+      "name": "Multilingual Voice Support",
+      "route_prefix": "/api/v1/voice",
+      "readiness": "active",
+      "description": "Turn-based Groq Whisper STT and localized neural Piper TTS across 6 languages."
     },
     {
-      "id": "translation",
-      "name": "Multilingual Translation",
-      "route_prefix": "/api/v1/translation",
-      "readiness": "planned_stage_2",
-      "description": "Low-latency speech-to-text, language detection, and multilingual neural synthesis."
-    },
-    {
-      "id": "agents",
-      "name": "AI Agents",
-      "route_prefix": "/api/v1/agents",
-      "readiness": "planned_stage_2",
-      "description": "Autonomous support reasoning graphs, tool-calling guardrails, and escalation logic."
-    },
-    {
-      "id": "resolution",
-      "name": "Issue Resolution Engine",
-      "route_prefix": "/api/v1/resolution",
-      "readiness": "planned_stage_3",
-      "description": "Deterministic action execution, verification loops, and resolution audit trails."
-    },
-    {
-      "id": "customers",
-      "name": "Customer Directory",
-      "route_prefix": "/api/v1/customers",
-      "readiness": "planned_stage_2",
-      "description": "Customer profiles, preferred locales, and interaction history."
-    },
-    {
-      "id": "tickets",
-      "name": "Support Tickets",
-      "route_prefix": "/api/v1/tickets",
-      "readiness": "planned_stage_2",
-      "description": "Structured incident lifecycle tracking, SLA state, and handoff context."
+      "id": "conversations",
+      "name": "AI Conversation Engine",
+      "route_prefix": "/api/v1/conversations",
+      "readiness": "active",
+      "description": "Gemini structured reasoning, multilingual history, and realtime WebSocket events."
     },
     {
       "id": "knowledge",
-      "name": "Knowledge Base",
+      "name": "Knowledge Base & RAG",
       "route_prefix": "/api/v1/knowledge",
-      "readiness": "planned_stage_3",
-      "description": "Indexed runbooks, policy retrieval, and grounded citation sources."
+      "readiness": "active",
+      "description": "Published troubleshooting runbooks, text search, and grounded citation context."
+    },
+    {
+      "id": "resolution",
+      "name": "Issue Resolution & Escalations",
+      "route_prefix": "/api/v1/issues",
+      "readiness": "active",
+      "description": "Autonomous resolution workflows, customer confirmations, and human escalations."
+    },
+    {
+      "id": "tickets",
+      "name": "Human Agent Ticket Queue",
+      "route_prefix": "/api/v1/tickets",
+      "readiness": "active",
+      "description": "Support ticket lifecycle, atomic claim/assignment, handoff lock & internal notes."
+    },
+    {
+      "id": "operations",
+      "name": "Supervisor Operations & SLAs",
+      "route_prefix": "/api/v1/ops",
+      "readiness": "active",
+      "description": "Elapsed-time UTC SLA targets, agent presence/workload & persistent notifications."
     },
     {
       "id": "analytics",
-      "name": "Telemetry & Analytics",
-      "route_prefix": "/api/v1/analytics",
-      "readiness": "planned_stage_3",
-      "description": "Operational metrics, resolution rates, latency percentiles, and quality audits."
+      "name": "Operational & AI Analytics",
+      "route_prefix": "/api/v1/ops/analytics",
+      "readiness": "active",
+      "description": "Server-aggregated resolution, SLA, escalation metrics and sanitized CSV export."
     }
   ]
 }

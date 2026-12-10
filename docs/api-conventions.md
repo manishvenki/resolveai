@@ -89,6 +89,9 @@ Errors populate `error: { "code", "message", "details" }` with `success: false` 
 | `POST` | `/api/v1/tickets/{ticket_id}/internal-notes` | `tickets:internal_note` | Append private staff-only internal note (never exposed to customers/AI) |
 | `POST` | `/api/v1/tickets/{ticket_id}/ai-assist` | `ai:assist` | Generate advisory summary, KB links & draft reply for human review |
 | `POST` | `/api/v1/tickets/{ticket_id}/handoff-to-ai` | `tickets:update` | Explicitly transition `handling_mode="human"` back to `"ai"` |
+| `POST` | `/api/v1/system/verify-providers` | `system:read` | Actively verify live Gemini, Groq Whisper & Piper readiness |
+| `GET` | `/api/v1/system/modules` | Public | List active platform capability descriptors |
+| `GET` | `/api/v1/ops/product-overview` | `profile:read` | Role-scoped real operational dashboard counts |
 | `GET` / `PATCH` | `/api/v1/ops/presence/me` | `agents:presence` | Retrieve or update agent presence (`AVAILABLE`, `BUSY`, `AWAY`, `OFFLINE`) |
 | `GET` | `/api/v1/ops/agents/workload` | `agents:read` | Live agent workload and presence table (`SUPERVISOR` / `SUPER_ADMIN`) |
 | `GET` | `/api/v1/ops/supervisor/dashboard` | `agents:read` | Real queue counts, SLA approaching/breached totals, average timings & workloads |

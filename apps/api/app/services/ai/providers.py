@@ -56,12 +56,61 @@ class GeminiLLMProvider(LLMProvider):
                 category=self.category,
                 status="unconfigured",
                 detail="GEMINI_API_KEY is not configured.",
+                verified=False,
             )
         return ProviderHealth(
             provider_id=self.provider_id,
             category=self.category,
-            status="healthy",
-            detail=f"Configured for model '{self._settings.gemini_model}'.",
+            status="configured",
+            detail=(
+                f"API key configured for model '{self._settings.gemini_model}'; "
+                "live connectivity unverified."
+            ),
+            verified=False,
+        )
+
+    async def verify_live(self) -> ProviderHealth:
+        if self._settings.gemini_api_key is None:
+            return await self.check_readiness()
+        url = f"{self._BASE_URL}/{self._settings.gemini_model}"
+        headers = {"x-goog-api-key": self._settings.gemini_api_key.get_secret_value()}
+        timeout = min(8.0, float(self._settings.ai_request_timeout_seconds))
+        try:
+            if self._http_client is not None:
+                resp = await self._http_client.get(url, headers=headers, timeout=timeout)
+            else:
+                async with httpx.AsyncClient(timeout=timeout) as client:
+                    resp = await client.get(url, headers=headers)
+        except httpx.TimeoutException:
+            return ProviderHealth(
+                provider_id=self.provider_id,
+                category=self.category,
+                status="degraded",
+                detail="Gemini API model metadata probe timed out.",
+                verified=False,
+            )
+        except httpx.HTTPError as exc:
+            return ProviderHealth(
+                provider_id=self.provider_id,
+                category=self.category,
+                status="degraded",
+                detail=f"Unable to reach Gemini API ({type(exc).__name__}).",
+                verified=False,
+            )
+        if resp.status_code == 200:
+            return ProviderHealth(
+                provider_id=self.provider_id,
+                category=self.category,
+                status="healthy",
+                detail=f"Verified live Gemini connectivity for '{self._settings.gemini_model}'.",
+                verified=True,
+            )
+        return ProviderHealth(
+            provider_id=self.provider_id,
+            category=self.category,
+            status="unhealthy" if resp.status_code in {401, 403, 404} else "degraded",
+            detail=f"Gemini live verification returned HTTP {resp.status_code}.",
+            verified=False,
         )
 
     def _build_payload(self, request: LLMRequest) -> dict[str, Any]:
@@ -175,12 +224,64 @@ class GroqWhisperSTTProvider(STTProvider):
                 category=self.category,
                 status="unconfigured",
                 detail="GROQ_API_KEY is not configured.",
+                verified=False,
             )
         return ProviderHealth(
             provider_id=self.provider_id,
             category=self.category,
-            status="healthy",
-            detail=f"Configured for model '{self._settings.groq_whisper_model}' (turn-based).",
+            status="configured",
+            detail=(
+                f"API key configured for model '{self._settings.groq_whisper_model}' "
+                "(turn-based); live connectivity unverified."
+            ),
+            verified=False,
+        )
+
+    async def verify_live(self) -> ProviderHealth:
+        if self._settings.groq_api_key is None:
+            return await self.check_readiness()
+        url = f"https://api.groq.com/openai/v1/models/{self._settings.groq_whisper_model}"
+        headers = {"Authorization": f"Bearer {self._settings.groq_api_key.get_secret_value()}"}
+        timeout = min(8.0, float(self._settings.ai_request_timeout_seconds))
+        try:
+            if self._http_client is not None:
+                resp = await self._http_client.get(url, headers=headers, timeout=timeout)
+            else:
+                async with httpx.AsyncClient(timeout=timeout) as client:
+                    resp = await client.get(url, headers=headers)
+        except httpx.TimeoutException:
+            return ProviderHealth(
+                provider_id=self.provider_id,
+                category=self.category,
+                status="degraded",
+                detail="Groq Whisper API model probe timed out.",
+                verified=False,
+            )
+        except httpx.HTTPError as exc:
+            return ProviderHealth(
+                provider_id=self.provider_id,
+                category=self.category,
+                status="degraded",
+                detail=f"Unable to reach Groq API ({type(exc).__name__}).",
+                verified=False,
+            )
+        if resp.status_code == 200:
+            return ProviderHealth(
+                provider_id=self.provider_id,
+                category=self.category,
+                status="healthy",
+                detail=(
+                    f"Verified live Groq Whisper connectivity for "
+                    f"'{self._settings.groq_whisper_model}' (turn-based)."
+                ),
+                verified=True,
+            )
+        return ProviderHealth(
+            provider_id=self.provider_id,
+            category=self.category,
+            status="unhealthy" if resp.status_code in {401, 403, 404} else "degraded",
+            detail=f"Groq live verification returned HTTP {resp.status_code}.",
+            verified=False,
         )
 
     async def transcribe(self, request: TranscriptionRequest) -> TranscriptionResult:
@@ -320,7 +421,10 @@ class PiperTTSProvider(TTSProvider):
         return available
 
     async def check_readiness(self) -> ProviderHealth:
-        piper_installed = importlib.util.find_spec("piper") is not None
+        piper_installed = (
+            importlib.util.find_spec("piper_tts") is not None
+            or importlib.util.find_spec("piper") is not None
+        )
         exe_configured = bool(
             self._settings.piper_executable_path
             and await asyncio.to_thread(Path(self._settings.piper_executable_path).exists)
@@ -331,6 +435,7 @@ class PiperTTSProvider(TTSProvider):
                 category=self.category,
                 status="unconfigured",
                 detail="Piper TTS runtime package or PIPER_EXECUTABLE_PATH is not configured.",
+                verified=False,
             )
 
         available_langs = await asyncio.to_thread(self.available_languages)
@@ -342,6 +447,32 @@ class PiperTTSProvider(TTSProvider):
                 detail=(
                     f"Piper voice model not present at '{self._settings.piper_voice_model_path}'."
                 ),
+                verified=False,
+            )
+
+        # Verify each model file is non-empty and its .onnx.json metadata parses cleanly
+        invalid_langs: list[str] = []
+        for code in available_langs:
+            path = self.resolve_model_path(code)
+            cfg = Path(f"{path}.json") if path else None
+            if path is None or path.stat().st_size == 0:
+                invalid_langs.append(code)
+                continue
+            if cfg and cfg.exists():
+                try:
+                    json.loads(cfg.read_text(encoding="utf-8"))
+                except ValueError:
+                    invalid_langs.append(code)
+
+        if invalid_langs:
+            return ProviderHealth(
+                provider_id=self.provider_id,
+                category=self.category,
+                status="degraded",
+                detail=(
+                    f"Invalid or unreadable Piper model metadata for: {', '.join(invalid_langs)}."
+                ),
+                verified=False,
             )
 
         return ProviderHealth(
@@ -349,7 +480,36 @@ class PiperTTSProvider(TTSProvider):
             category=self.category,
             status="healthy",
             detail=(f"Piper voice model ready for languages: {', '.join(available_langs)}."),
+            verified=True,
         )
+
+    async def verify_live(self) -> ProviderHealth:
+        base_health = await self.check_readiness()
+        if base_health.status != "healthy":
+            return base_health
+        available_langs = await asyncio.to_thread(self.available_languages)
+        try:
+            probe = await self.synthesize(
+                SynthesisRequest(text="OK", language_code=available_langs[0])
+            )
+            return ProviderHealth(
+                provider_id=self.provider_id,
+                category=self.category,
+                status="healthy",
+                detail=(
+                    f"Verified local Piper synthesis ({len(probe.audio_bytes)}B WAV) across "
+                    f"languages: {', '.join(available_langs)}."
+                ),
+                verified=True,
+            )
+        except Exception as exc:
+            return ProviderHealth(
+                provider_id=self.provider_id,
+                category=self.category,
+                status="unhealthy",
+                detail=f"Piper synthesis probe failed ({type(exc).__name__}).",
+                verified=False,
+            )
 
     def _synthesize_with_python_pkg(self, model_path: Path, text: str) -> tuple[bytes, int]:
         from piper_tts import PiperVoice

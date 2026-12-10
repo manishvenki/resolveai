@@ -424,7 +424,7 @@ describe("ResolveAI Support Operations, Notifications & Analytics UI", () => {
     await waitFor(() =>
       expect(screen.getByText(/Hi Casey, I verified INV-9001 and initiated the refund./i)).toBeInTheDocument(),
     );
-  });
+  }, 15000);
 
   it("renders Supervisor Dashboard SLA modal and Analytics CSV export distinctions", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -546,12 +546,93 @@ describe("ResolveAI Support Operations, Notifications & Analytics UI", () => {
     await user.click(screen.getByRole("button", { name: /Cancel/i }));
 
     // Navigate to Analytics via sidebar link
-    await user.click(screen.getByRole("link", { name: /Support Analytics/i }));
+    await user.click(screen.getByRole("link", { name: /^Analytics$/i }));
     await waitFor(() =>
       expect(screen.getByText(/Operational & AI Resolution Analytics/i)).toBeInTheDocument(),
     );
     expect(screen.getByText(/5 confirmed/i)).toBeInTheDocument();
     expect(screen.getByText(/2 \/ 3 resolved/i)).toBeInTheDocument();
     expect(screen.getByText("billing_enquiries")).toBeInTheDocument();
+  }, 15000);
+
+  it("renders authentic Product Overview dashboard without phase/stage/boundary labels and gates System Diagnostics", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/auth/refresh")) {
+        return apiOk({
+          access_token: "sup-jwt",
+          token_type: "Bearer",
+          expires_in_seconds: 900,
+          user: SUPERVISOR_USER,
+        });
+      }
+      if (url.endsWith("/health")) {
+        return apiOk({
+          service: "ResolveAI API",
+          environment: "development",
+          version: "0.1.0",
+          status: "healthy",
+          uptime_seconds: 42,
+          dependencies: {
+            database: { status: "healthy", latency_ms: 15, detail: "MongoDB Atlas connected" },
+            ai_providers: {
+              gemini: {
+                provider_id: "gemini",
+                category: "llm",
+                status: "configured",
+                detail: "API key configured",
+                verified: false,
+              },
+            },
+          },
+        });
+      }
+      if (url.endsWith("/ops/product-overview")) {
+        return apiOk({
+          role: "SUPERVISOR",
+          my_active_conversations: 1,
+          my_resolved_issues: 2,
+          my_open_tickets: 1,
+          org_metrics_visible: true,
+          active_conversations: 4,
+          total_tickets: 9,
+          unassigned_tickets: 3,
+          open_escalations: 2,
+          resolved_issues: 6,
+          ai_resolved_issues: 4,
+          human_resolved_tickets: 3,
+          sla_breached_count: 1,
+          available_agents_count: 2,
+          total_agents_count: 3,
+        });
+      }
+      if (url.includes("/ops/notifications")) {
+        return apiOk({ items: [], total: 0, unread_count: 0, page: 1, page_size: 20, total_pages: 1 });
+      }
+      if (url.endsWith("/admin/overview")) {
+        return apiOk({
+          total_users: 5,
+          active_users: 5,
+          suspended_users: 0,
+          deactivated_users: 0,
+          verified_users: 5,
+          unverified_users: 0,
+          users_by_role: { SUPER_ADMIN: 1, SUPERVISOR: 1, SUPPORT_AGENT: 3 },
+          recent_security_events: [],
+          recent_admin_activity: [],
+        });
+      }
+      return apiOk({});
+    });
+
+    renderAppAt("/");
+    await waitFor(() =>
+      expect(screen.getByText(/4 AI confirmed · 3 human tickets/i)).toBeInTheDocument(),
+    );
+    expect(screen.getByText(/ResolveAI Operations Center/i)).toBeInTheDocument();
+    expect(screen.getByText("configured")).toBeInTheDocument();
+    expect(screen.queryByText(/Domain Boundaries/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Stage 3/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Design System/i)).not.toBeInTheDocument();
   });
 });

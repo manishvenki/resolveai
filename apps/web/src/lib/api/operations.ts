@@ -5,6 +5,7 @@ import type {
   AnalyticsOverviewPayload,
   NotificationPublic,
   PaginatedNotificationsPayload,
+  ProductOverviewPayload,
   SLAPolicyRecord,
   SLAPriorityTarget,
   SupervisorDashboardPayload,
@@ -88,6 +89,11 @@ export async function fetchAnalyticsOverview(
   const res = await apiRequest<AnalyticsOverviewPayload>(
     `/ops/analytics?window_days=${windowDays}`,
   );
+  return res.data!;
+}
+
+export async function fetchProductOverview(): Promise<ProductOverviewPayload> {
+  const res = await apiRequest<ProductOverviewPayload>("/ops/product-overview");
   return res.data!;
 }
 

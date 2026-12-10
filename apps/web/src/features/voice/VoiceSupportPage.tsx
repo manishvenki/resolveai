@@ -16,7 +16,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import type {
   ConversationDetailPayload,
   ConversationMessagePublic,
@@ -38,6 +38,7 @@ import {
   Modal,
   SuccessBanner,
 } from "@/components/ui";
+import { useAuth } from "@/features/auth/AuthContext";
 import { ApiClientError, getApiAccessToken } from "@/lib/api/client";
 import {
   createConversation,
@@ -56,6 +57,7 @@ import { resolveWsUrl } from "@/lib/env";
 type MicPermissionState = "idle" | "recording" | "denied" | "unsupported";
 
 export function VoiceSupportPage() {
+  const { hasPermission } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialConversationId = searchParams.get("conversationId");
   const queryClient = useQueryClient();
@@ -153,6 +155,17 @@ export function VoiceSupportPage() {
         const data = JSON.parse(String(event.data)) as { event?: string };
         if (data.event && data.event !== "pong") {
           setWsStageLabel(data.event);
+          if (
+            (data.event === "ticket.message.created" ||
+              data.event === "ticket.status.updated" ||
+              data.event === "conversation.handoff.started" ||
+              data.event === "conversation.handoff.completed") &&
+            activeConversationId
+          ) {
+            void fetchConversationDetail(activeConversationId)
+              .then((fresh) => setDetail(fresh))
+              .catch(() => undefined);
+          }
         }
       } catch {
         // ignore non-JSON frames
@@ -257,14 +270,21 @@ export function VoiceSupportPage() {
       setSuggestedAction(turn.suggested_next_action);
       setDetail((prev) => ({
         conversation: turn.conversation,
-        messages: prev
-          ? [...prev.messages, turn.customer_message, turn.assistant_message]
-          : [turn.customer_message, turn.assistant_message],
+        messages: [
+          ...(prev?.messages ?? []),
+          turn.customer_message,
+          ...(turn.assistant_message ? [turn.assistant_message] : []),
+        ],
         issue: turn.issue,
         escalation: turn.escalation ?? prev?.escalation ?? null,
       }));
       await queryClient.invalidateQueries({ queryKey: ["conversations"] });
-      if (!isMuted && currentLangMeta?.tts_supported) {
+      if (
+        !isMuted &&
+        currentLangMeta?.tts_supported &&
+        turn.assistant_message &&
+        turn.assistant_message.sender_role === "assistant"
+      ) {
         void playAssistantMessage(turn.assistant_message);
       }
     },
@@ -294,18 +314,21 @@ export function VoiceSupportPage() {
       setSuggestedAction(res.turn.suggested_next_action);
       setDetail((prev) => ({
         conversation: res.turn.conversation,
-        messages: prev
-          ? [
-              ...prev.messages,
-              res.turn.customer_message,
-              res.turn.assistant_message,
-            ]
-          : [res.turn.customer_message, res.turn.assistant_message],
+        messages: [
+          ...(prev?.messages ?? []),
+          res.turn.customer_message,
+          ...(res.turn.assistant_message ? [res.turn.assistant_message] : []),
+        ],
         issue: res.turn.issue,
         escalation: res.turn.escalation ?? prev?.escalation ?? null,
       }));
       await queryClient.invalidateQueries({ queryKey: ["conversations"] });
-      if (!isMuted && currentLangMeta?.tts_supported) {
+      if (
+        !isMuted &&
+        currentLangMeta?.tts_supported &&
+        res.turn.assistant_message &&
+        res.turn.assistant_message.sender_role === "assistant"
+      ) {
         void playAssistantMessage(res.turn.assistant_message);
       }
     },
@@ -839,7 +862,7 @@ export function VoiceSupportPage() {
                 )}
 
                 {detail?.escalation && (
-                  <div className="rounded-lg border border-[#F59E0B]/30 bg-[#F59E0B]/10 p-3 space-y-1">
+                  <div className="rounded-lg border border-[#F59E0B]/30 bg-[#F59E0B]/10 p-3 space-y-1.5">
                     <span className="font-semibold text-[#FCD34D] block">
                       Escalated to Human Support
                     </span>
@@ -847,6 +870,14 @@ export function VoiceSupportPage() {
                     <p className="font-mono text-[10px] text-[#9AA2B1]">
                       Priority: {detail.escalation.priority} · ID: {detail.escalation.id.slice(0, 8)}
                     </p>
+                    {detail.escalation.ticket_id && hasPermission("tickets:read") && (
+                      <Link
+                        to={`/tickets/${detail.escalation.ticket_id}`}
+                        className="inline-block text-[11px] font-medium text-[#FF9A6C] hover:underline"
+                      >
+                        Open Support Ticket &rarr;
+                      </Link>
+                    )}
                   </div>
                 )}
 

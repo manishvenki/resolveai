@@ -1,6 +1,6 @@
 export const API_V1_PREFIX = "/api/v1" as const;
 
-export type HealthState = "healthy" | "degraded" | "unhealthy" | "unconfigured";
+export type HealthState = "healthy" | "configured" | "degraded" | "unhealthy" | "unconfigured";
 
 export type ErrorCode =
   | "INTERNAL_ERROR"
@@ -49,6 +49,7 @@ export interface ProviderHealth {
   category: "llm" | "stt" | "tts";
   status: HealthState;
   detail: string;
+  verified?: boolean;
 }
 
 export interface HealthPayload {
@@ -65,16 +66,15 @@ export interface HealthPayload {
 
 export type PlatformModuleId =
   | "auth"
-  | "calls"
-  | "translation"
-  | "agents"
-  | "resolution"
-  | "customers"
-  | "tickets"
+  | "voice"
+  | "conversations"
   | "knowledge"
+  | "resolution"
+  | "tickets"
+  | "operations"
   | "analytics";
 
-export type ModuleReadiness = "foundation" | "active" | "planned_stage_2" | "planned_stage_3";
+export type ModuleReadiness = "active";
 
 export interface PlatformModuleContract {
   id: PlatformModuleId;
@@ -653,11 +653,29 @@ export interface ConversationDetailPayload {
 export interface ConversationTurnPayload {
   conversation: ConversationPublic;
   customer_message: ConversationMessagePublic;
-  assistant_message: ConversationMessagePublic;
+  assistant_message: ConversationMessagePublic | null;
   issue: IssueResolutionPublic;
   escalation: EscalationPublic | null;
   retrieved_knowledge: RetrievedKnowledgeSnippet[];
   suggested_next_action: string | null;
+}
+
+export interface ProductOverviewPayload {
+  role: string;
+  my_active_conversations: number;
+  my_resolved_issues: number;
+  my_open_tickets: number;
+  org_metrics_visible: boolean;
+  active_conversations: number | null;
+  total_tickets: number | null;
+  unassigned_tickets: number | null;
+  open_escalations: number | null;
+  resolved_issues: number | null;
+  ai_resolved_issues: number | null;
+  human_resolved_tickets: number | null;
+  sla_breached_count: number | null;
+  available_agents_count: number | null;
+  total_agents_count: number | null;
 }
 
 export interface VoiceTurnPayload {
