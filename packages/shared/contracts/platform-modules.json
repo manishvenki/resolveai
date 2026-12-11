@@ -3,60 +3,39 @@
   "api_prefix": "/api/v1",
   "modules": [
     {
-      "id": "auth",
-      "name": "Authentication & Access",
-      "route_prefix": "/api/v1/auth",
+      "id": "tts",
+      "name": "Text-to-Speech",
+      "route_prefix": "/api/v1/tts",
       "readiness": "active",
-      "description": "Argon2id credentials, Google OAuth, rotating refresh sessions, and RBAC."
+      "description": "Multilingual neural speech synthesis with built-in and custom Piper ONNX voice models."
     },
     {
-      "id": "voice",
-      "name": "Multilingual Voice Support",
-      "route_prefix": "/api/v1/voice",
+      "id": "stt",
+      "name": "Speech-to-Text",
+      "route_prefix": "/api/v1/stt",
       "readiness": "active",
-      "description": "Turn-based Groq Whisper STT and localized neural Piper TTS across 6 languages."
+      "description": "Audio recording and upload transcription via external Groq Whisper API with language detection."
     },
     {
-      "id": "conversations",
-      "name": "AI Conversation Engine",
-      "route_prefix": "/api/v1/conversations",
+      "id": "translate",
+      "name": "Language Translation",
+      "route_prefix": "/api/v1/translate",
       "readiness": "active",
-      "description": "Gemini structured reasoning, multilingual history, and realtime WebSocket events."
+      "description": "Multilingual text translation across supported languages powered by Google Gemini API."
     },
     {
-      "id": "knowledge",
-      "name": "Knowledge Base & RAG",
-      "route_prefix": "/api/v1/knowledge",
+      "id": "qa",
+      "name": "English Questions & Answers",
+      "route_prefix": "/api/v1/qa",
       "readiness": "active",
-      "description": "Published troubleshooting runbooks, text search, and grounded citation context."
+      "description": "Multi-turn English conversational Q&A powered by configurable Google Gemini models."
     },
     {
-      "id": "resolution",
-      "name": "Issue Resolution & Escalations",
-      "route_prefix": "/api/v1/issues",
+      "id": "settings",
+      "name": "Settings",
+      "route_prefix": "/api/v1/settings",
       "readiness": "active",
-      "description": "Autonomous resolution workflows, customer confirmations, and human escalations."
-    },
-    {
-      "id": "tickets",
-      "name": "Human Agent Ticket Queue",
-      "route_prefix": "/api/v1/tickets",
-      "readiness": "active",
-      "description": "Support ticket lifecycle, atomic claim/assignment, handoff lock & internal notes."
-    },
-    {
-      "id": "operations",
-      "name": "Supervisor Operations & SLAs",
-      "route_prefix": "/api/v1/ops",
-      "readiness": "active",
-      "description": "Elapsed-time UTC SLA targets, agent presence/workload & persistent notifications."
-    },
-    {
-      "id": "analytics",
-      "name": "Operational & AI Analytics",
-      "route_prefix": "/api/v1/ops/analytics",
-      "readiness": "active",
-      "description": "Server-aggregated resolution, SLA, escalation metrics and sanitized CSV export."
+      "description": "Persisted speech defaults, built-in and custom Piper voice models, STT, and AI model configuration."
     }
   ]
 }

@@ -2,23 +2,18 @@
 
 from __future__ import annotations
 
-from typing import Annotated
-
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Request, Response, status
 
 from app.api.dependencies import (
-    AdminServiceDep,
     AuthServiceDep,
     CurrentUserDep,
     RateLimiterDep,
     SessionServiceDep,
     SettingsDep,
-    require_roles,
 )
 from app.core.exceptions import UnauthorizedError
 from app.core.responses import ApiResponse, ok
-from app.core.security import UserRole, validate_csrf_for_cookie_request
-from app.models.user import UserRecord
+from app.core.security import validate_csrf_for_cookie_request
 from app.schemas.auth import (
     ActionMessagePayload,
     AuthTokensPayload,
@@ -31,7 +26,6 @@ from app.schemas.auth import (
     ResetPasswordRequest,
     SessionSummary,
     UpdateProfileRequest,
-    UpdateUserRoleRequest,
     UserPublic,
     VerifyEmailRequest,
 )
@@ -368,41 +362,3 @@ async def revoke_own_session(
         user=current_user, session_id=session_id, ip_address=ip_address
     )
     return ok(ActionMessagePayload(message=message), version=settings.app_version)
-
-
-@router.get(
-    "/admin/users",
-    response_model=ApiResponse[list[UserPublic]],
-    summary="List platform users (SUPER_ADMIN only)",
-)
-async def admin_list_users(
-    _admin: Annotated[UserRecord, Depends(require_roles(UserRole.SUPER_ADMIN))],
-    settings: SettingsDep,
-    auth_service: AuthServiceDep,
-) -> ApiResponse[list[UserPublic]]:
-    users = await auth_service.admin_list_users()
-    return ok(users, version=settings.app_version)
-
-
-@router.patch(
-    "/admin/users/{user_id}/role",
-    response_model=ApiResponse[UserPublic],
-    summary="Assign a platform role to a user (SUPER_ADMIN only)",
-)
-async def admin_assign_role(
-    request: Request,
-    user_id: str,
-    payload: UpdateUserRoleRequest,
-    admin: Annotated[UserRecord, Depends(require_roles(UserRole.SUPER_ADMIN))],
-    settings: SettingsDep,
-    admin_service: AdminServiceDep,
-    rate_limiter: RateLimiterDep,
-) -> ApiResponse[UserPublic]:
-    _, ip_address = _client_metadata(request, rate_limiter)
-    updated = await admin_service.update_user_role(
-        actor=admin,
-        target_user_id=user_id,
-        new_role=payload.role,
-        ip_address=ip_address,
-    )
-    return ok(updated, version=settings.app_version)

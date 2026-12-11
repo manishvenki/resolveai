@@ -1,4 +1,4 @@
-"""Voice orchestration: audio validation, STT transcription, TTS synthesis & languages."""
+"""Voice validation helpers and provider-agnostic STT/TTS utilities."""
 
 from __future__ import annotations
 
@@ -8,12 +8,7 @@ import wave
 
 from app.core.config import Settings
 from app.core.exceptions import ValidationAppError
-from app.schemas.voice_ai import (
-    LanguageCapabilityPublic,
-    SynthesizeSpeechRequest,
-    TranscriptionPayload,
-)
-from app.services.ai.base import SynthesisRequest, SynthesisResult, TranscriptionRequest
+from app.schemas.workspace import LanguageCapabilityPublic
 from app.services.ai.providers import PiperTTSProvider
 from app.services.ai.registry import AIProviderRegistry
 from app.services.voice.languages import LANGUAGE_CATALOG, normalize_language_code
@@ -36,7 +31,7 @@ ALLOWED_AUDIO_MIME_TYPES: frozenset[str] = frozenset(
 
 
 class VoiceService:
-    """Validates audio payloads and delegates to registered STT/TTS providers cleanly."""
+    """Validates audio payloads and inspects installed language voice models."""
 
     def __init__(self, settings: Settings, registry: AIProviderRegistry) -> None:
         self._settings = settings
@@ -46,6 +41,8 @@ class VoiceService:
         """Report honest runtime STT/LLM/TTS capabilities per enabled language."""
         llm_health = await self._registry.llm.check_readiness()
         stt_health = await self._registry.stt.check_readiness()
+        llm_ready = llm_health.status in {"healthy", "configured"}
+        stt_ready = stt_health.status in {"healthy", "configured"}
         tts_provider = self._registry.tts
         if isinstance(tts_provider, PiperTTSProvider):
             installed_tts = set(await asyncio.to_thread(tts_provider.available_languages))
@@ -70,8 +67,8 @@ class VoiceService:
                     name=cfg.name,
                     native_name=cfg.native_name,
                     bcp47_tag=cfg.bcp47_tag,
-                    stt_supported=stt_health.status == "healthy",
-                    llm_supported=llm_health.status == "healthy",
+                    stt_supported=stt_ready,
+                    llm_supported=llm_ready,
                     tts_supported=tts_ok,
                     tts_voice_id=cfg.piper_voice_id if tts_ok else None,
                     notes=(
@@ -125,57 +122,3 @@ class VoiceService:
             return round(duration, 2)
 
         return None
-
-    async def transcribe_audio(
-        self,
-        *,
-        audio_bytes: bytes,
-        mime_type: str,
-        filename: str,
-        language_hint: str | None = None,
-    ) -> TranscriptionPayload:
-        """Validate audio and transcribe via registered STTProvider (turn-based)."""
-        measured_duration = self.validate_audio_upload(
-            audio_bytes=audio_bytes,
-            mime_type=mime_type,
-            filename=filename,
-        )
-        normalized_hint = normalize_language_code(language_hint)
-        clean_mime = mime_type.split(";", 1)[0].strip().lower()
-        result = await self._registry.stt.transcribe(
-            TranscriptionRequest(
-                audio_bytes=audio_bytes,
-                filename=filename or "recording.webm",
-                mime_type=clean_mime,
-                language_hint=normalized_hint,
-            )
-        )
-
-        if not result.text.strip():
-            raise ValidationAppError(
-                "No recognizable speech was detected. Please speak clearly and try again."
-            )
-
-        duration = result.duration_seconds or measured_duration
-        max_sec = self._settings.voice_max_duration_seconds
-        if duration is not None and duration > max_sec:
-            raise ValidationAppError(f"Audio duration exceeds maximum {max_sec} seconds.")
-
-        return TranscriptionPayload(
-            provider_id=result.provider_id,
-            text=result.text.strip(),
-            detected_language=result.detected_language,
-            duration_seconds=duration,
-            confidence=result.confidence,
-            mode="turn_based",
-        )
-
-    async def synthesize_speech(self, payload: SynthesizeSpeechRequest) -> SynthesisResult:
-        """Synthesize spoken audio using available Piper TTS models."""
-        return await self._registry.tts.synthesize(
-            SynthesisRequest(
-                text=payload.text.strip(),
-                language_code=payload.language,
-                voice_id=payload.voice_id,
-            )
-        )

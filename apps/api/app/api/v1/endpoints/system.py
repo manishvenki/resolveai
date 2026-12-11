@@ -19,7 +19,7 @@ ModuleReadiness = Literal["active"]
 
 
 class PlatformModuleDescriptor(BaseModel):
-    """Describes an active platform capability module in ResolveAI."""
+    """Describes an active platform module in ResolveAI."""
 
     id: str
     name: str
@@ -29,7 +29,7 @@ class PlatformModuleDescriptor(BaseModel):
 
 
 class SystemArchitecturePayload(BaseModel):
-    """Exposes authoritative platform metadata and active module catalog."""
+    """Exposes authoritative ResolveAI five-module catalog and runtime metadata."""
 
     product: str
     tagline: str
@@ -43,73 +43,50 @@ class SystemArchitecturePayload(BaseModel):
 
 PLATFORM_MODULES: list[PlatformModuleDescriptor] = [
     PlatformModuleDescriptor(
-        id="auth",
-        name="Authentication & Access",
-        route_prefix="/api/v1/auth",
-        readiness="active",
-        description="Argon2id credentials, Google OAuth, rotating refresh sessions, and RBAC.",
-    ),
-    PlatformModuleDescriptor(
-        id="voice",
-        name="Multilingual Voice Support",
-        route_prefix="/api/v1/voice",
+        id="tts",
+        name="Text-to-Speech",
+        route_prefix="/api/v1/tts",
         readiness="active",
         description=(
-            "Turn-based Groq Whisper STT and localized neural Piper TTS across 6 languages."
+            "Multilingual neural speech synthesis with built-in and custom Piper ONNX voice models."
         ),
     ),
     PlatformModuleDescriptor(
-        id="conversations",
-        name="AI Conversation Engine",
-        route_prefix="/api/v1/conversations",
+        id="stt",
+        name="Speech-to-Text",
+        route_prefix="/api/v1/stt",
         readiness="active",
         description=(
-            "Gemini structured reasoning, multilingual history, and realtime WebSocket events."
+            "Audio recording and upload transcription via external Groq Whisper API with "
+            "language detection."
         ),
     ),
     PlatformModuleDescriptor(
-        id="knowledge",
-        name="Knowledge Base & RAG",
-        route_prefix="/api/v1/knowledge",
+        id="translate",
+        name="Language Translation",
+        route_prefix="/api/v1/translate",
         readiness="active",
         description=(
-            "Published troubleshooting runbooks, text search, and grounded citation context."
+            "Multilingual text translation across supported languages powered by Google Gemini API."
         ),
     ),
     PlatformModuleDescriptor(
-        id="resolution",
-        name="Issue Resolution & Escalations",
-        route_prefix="/api/v1/issues",
+        id="qa",
+        name="English Questions & Answers",
+        route_prefix="/api/v1/qa",
         readiness="active",
         description=(
-            "Autonomous resolution workflows, customer confirmations, and human escalations."
+            "Multi-turn English conversational Q&A powered by configurable Google Gemini models."
         ),
     ),
     PlatformModuleDescriptor(
-        id="tickets",
-        name="Human Agent Ticket Queue",
-        route_prefix="/api/v1/tickets",
+        id="settings",
+        name="Settings",
+        route_prefix="/api/v1/settings",
         readiness="active",
         description=(
-            "Support ticket lifecycle, atomic claim/assignment, handoff lock & internal notes."
-        ),
-    ),
-    PlatformModuleDescriptor(
-        id="operations",
-        name="Supervisor Operations & SLAs",
-        route_prefix="/api/v1/ops",
-        readiness="active",
-        description=(
-            "Elapsed-time UTC SLA targets, agent presence/workload & persistent notifications."
-        ),
-    ),
-    PlatformModuleDescriptor(
-        id="analytics",
-        name="Operational & AI Analytics",
-        route_prefix="/api/v1/ops/analytics",
-        readiness="active",
-        description=(
-            "Server-aggregated resolution, SLA, escalation metrics and sanitized CSV export."
+            "Persisted speech defaults, built-in and custom Piper voice models, STT, and AI "
+            "model configuration."
         ),
     ),
 ]
@@ -123,14 +100,14 @@ PLATFORM_MODULES: list[PlatformModuleDescriptor] = [
 async def list_platform_modules(
     settings: SettingsDep,
 ) -> ApiResponse[SystemArchitecturePayload]:
-    """Return active ResolveAI service capabilities without obsolete stage placeholders."""
+    """Return active five-module catalog without obsolete stage placeholders."""
     payload = SystemArchitecturePayload(
         product="ResolveAI",
-        tagline="Intelligent Voice Support & Autonomous Issue Resolution",
+        tagline="Multilingual Speech, Translation, English Q&A & Custom Voice Studio",
         api_version=settings.app_version,
         environment=settings.app_env,
         platform_status="operational",
-        websocket_ready=True,
+        websocket_ready=False,
         database_driver="pymongo.AsyncMongoClient",
         modules=PLATFORM_MODULES,
     )

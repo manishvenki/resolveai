@@ -100,6 +100,8 @@ class Settings(BaseSettings):
     piper_executable_path: str | None = Field(default=None)
     piper_voice_model_path: str = Field(default="./models/en_US-lessac-medium.onnx")
     piper_models_dir: str = Field(default="./models")
+    custom_models_dir: str = Field(default="./custom_models")
+    custom_model_max_size_mb: int = Field(default=150, ge=5, le=500)
     voice_max_audio_size_mb: int = Field(default=10, ge=1, le=25)
     voice_max_duration_seconds: int = Field(default=120, ge=5, le=600)
     voice_supported_languages: list[str] = Field(

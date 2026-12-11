@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Annotated
+from typing import Annotated, cast
 
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -14,11 +14,9 @@ from app.core.security import Permission, UserRole, get_permissions_for_role
 from app.db.mongodb import MongoDatabaseManager
 from app.db.repositories.audit_repository import AuditRepository
 from app.db.repositories.auth_repository import AuthRepository
-from app.db.repositories.conversation_repository import ConversationRepository
-from app.db.repositories.knowledge_repository import KnowledgeRepository
-from app.db.repositories.operations_repository import OperationsRepository
+from app.db.repositories.workspace_repository import WorkspaceRepository
 from app.models.user import UserRecord
-from app.services.admin.service import AdminService
+from app.services.ai.providers import PiperTTSProvider
 from app.services.ai.registry import AIProviderRegistry
 from app.services.audit.service import AuditService
 from app.services.auth.email_service import EmailService
@@ -29,17 +27,9 @@ from app.services.auth.service import AuthService
 from app.services.auth.session import SessionService
 from app.services.auth.tokens import TokenService
 from app.services.auth.verification import VerificationService
-from app.services.conversations.ai_engine import AIConversationEngine
-from app.services.conversations.service import ConversationService
-from app.services.knowledge.rag import KnowledgeRetriever
-from app.services.knowledge.service import KnowledgeService
-from app.services.operations.ai_assist import AIAssistService
-from app.services.operations.analytics import AnalyticsService
-from app.services.operations.notifications import NotificationService
-from app.services.operations.tickets import TicketService
-from app.services.realtime.ws_manager import WebSocketConnectionManager
-from app.services.resolution.service import IssueResolutionService
-from app.services.voice.service import VoiceService
+from app.services.workspace.custom_models_service import CustomVoiceModelService
+from app.services.workspace.settings_service import WorkspaceSettingsService
+from app.services.workspace.speech_and_ai_service import SpeechAndAIService
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -62,12 +52,6 @@ def get_ai_registry(request: Request) -> AIProviderRegistry:
     return registry
 
 
-def get_ws_manager(request: Request) -> WebSocketConnectionManager:
-    """Return the application-scoped WebSocketConnectionManager."""
-    manager: WebSocketConnectionManager = request.app.state.ws_manager
-    return manager
-
-
 def get_auth_repository(request: Request) -> AuthRepository:
     """Return the active AuthRepository (MongoDB Atlas or isolated test repository)."""
     repo: AuthRepository = request.app.state.auth_repository
@@ -80,21 +64,9 @@ def get_audit_repository(request: Request) -> AuditRepository:
     return repo
 
 
-def get_knowledge_repository(request: Request) -> KnowledgeRepository:
-    """Return the active KnowledgeRepository."""
-    repo: KnowledgeRepository = request.app.state.knowledge_repository
-    return repo
-
-
-def get_conversation_repository(request: Request) -> ConversationRepository:
-    """Return the active ConversationRepository."""
-    repo: ConversationRepository = request.app.state.conversation_repository
-    return repo
-
-
-def get_operations_repository(request: Request) -> OperationsRepository:
-    """Return the active OperationsRepository."""
-    repo: OperationsRepository = request.app.state.operations_repository
+def get_workspace_repository(request: Request) -> WorkspaceRepository:
+    """Return the active WorkspaceRepository (MongoDB Atlas or isolated test repository)."""
+    repo: WorkspaceRepository = request.app.state.workspace_repository
     return repo
 
 
@@ -162,101 +134,32 @@ def get_auth_service(request: Request) -> AuthService:
     )
 
 
-def get_admin_service(request: Request) -> AdminService:
-    """Construct an AdminService wired with repositories and audit logging."""
-    return AdminService(
-        repository=get_auth_repository(request),
-        password_service=get_password_service(request),
-        audit_service=get_audit_service(request),
-    )
-
-
-def get_voice_service(request: Request) -> VoiceService:
-    """Construct VoiceService with configured settings and AIProviderRegistry."""
-    return VoiceService(
+def get_custom_voice_model_service(request: Request) -> CustomVoiceModelService:
+    """Construct CustomVoiceModelService backed by WorkspaceRepository and PiperTTSProvider."""
+    return CustomVoiceModelService(
         settings=get_app_settings(request),
-        registry=get_ai_registry(request),
+        repository=get_workspace_repository(request),
+        tts_provider=cast(PiperTTSProvider, get_ai_registry(request).tts),
     )
 
 
-def get_knowledge_service(request: Request) -> KnowledgeService:
-    """Construct KnowledgeService wired with KnowledgeRepository and AuditService."""
-    return KnowledgeService(
-        repository=get_knowledge_repository(request),
-        audit_service=get_audit_service(request),
+def get_workspace_settings_service(request: Request) -> WorkspaceSettingsService:
+    """Construct WorkspaceSettingsService for per-user preferences and provider metadata."""
+    return WorkspaceSettingsService(
+        settings=get_app_settings(request),
+        repository=get_workspace_repository(request),
+        ai_registry=get_ai_registry(request),
+        custom_model_service=get_custom_voice_model_service(request),
     )
 
 
-def get_notification_service(request: Request) -> NotificationService:
-    """Construct NotificationService wired with OperationsRepository and WS manager."""
-    return NotificationService(
-        repository=get_operations_repository(request),
-        ws_manager=get_ws_manager(request),
-    )
-
-
-def get_ticket_service(request: Request) -> TicketService:
-    """Construct TicketService orchestrating tickets, SLA, presence, handoff & notifications."""
-    return TicketService(
-        ops_repo=get_operations_repository(request),
-        conv_repo=get_conversation_repository(request),
-        auth_repo=get_auth_repository(request),
-        audit_service=get_audit_service(request),
-        notification_service=get_notification_service(request),
-        ws_manager=get_ws_manager(request),
-    )
-
-
-def get_issue_resolution_service(request: Request) -> IssueResolutionService:
-    """Construct IssueResolutionService wired with ConversationRepository & auto-ticket hook."""
-    return IssueResolutionService(
-        repository=get_conversation_repository(request),
-        audit_service=get_audit_service(request),
-        ticket_service=get_ticket_service(request),
-    )
-
-
-def get_conversation_service(request: Request) -> ConversationService:
-    """Construct ConversationService orchestrating RAG, AI engine, resolution, and WS."""
-    settings = get_app_settings(request)
-    registry = get_ai_registry(request)
-    conv_repo = get_conversation_repository(request)
-    ops_repo = get_operations_repository(request)
-    audit = get_audit_service(request)
-    notify = get_notification_service(request)
-    ticket_service = get_ticket_service(request)
-    return ConversationService(
-        repository=conv_repo,
-        retriever=KnowledgeRetriever(get_knowledge_repository(request)),
-        ai_engine=AIConversationEngine(settings=settings, llm_provider=registry.llm),
-        resolution_service=IssueResolutionService(
-            repository=conv_repo, audit_service=audit, ticket_service=ticket_service
-        ),
-        voice_service=VoiceService(settings=settings, registry=registry),
-        audit_service=audit,
-        ws_manager=get_ws_manager(request),
-        ops_repository=ops_repo,
-        notification_service=notify,
-    )
-
-
-def get_ai_assist_service(request: Request) -> AIAssistService:
-    """Construct advisory AIAssistService reusing KnowledgeRetriever & Gemini LLM."""
-    return AIAssistService(
-        ops_repo=get_operations_repository(request),
-        conv_repo=get_conversation_repository(request),
-        retriever=KnowledgeRetriever(get_knowledge_repository(request)),
-        llm_provider=get_ai_registry(request).llm,
-        audit_service=get_audit_service(request),
-    )
-
-
-def get_analytics_service(request: Request) -> AnalyticsService:
-    """Construct AnalyticsService aggregating across operations, conversations & audit."""
-    return AnalyticsService(
-        ops_repo=get_operations_repository(request),
-        conv_repo=get_conversation_repository(request),
-        audit_repo=get_audit_repository(request),
+def get_speech_and_ai_service(request: Request) -> SpeechAndAIService:
+    """Construct SpeechAndAIService orchestrating TTS, STT, Translation, and English Q&A."""
+    return SpeechAndAIService(
+        settings=get_app_settings(request),
+        ai_registry=get_ai_registry(request),
+        settings_service=get_workspace_settings_service(request),
+        custom_models_service=get_custom_voice_model_service(request),
     )
 
 
@@ -314,18 +217,15 @@ def require_permissions(*required_permissions: Permission) -> Callable[..., User
 SettingsDep = Annotated[Settings, Depends(get_app_settings)]
 DbManagerDep = Annotated[MongoDatabaseManager, Depends(get_db_manager)]
 AiRegistryDep = Annotated[AIProviderRegistry, Depends(get_ai_registry)]
-WsManagerDep = Annotated[WebSocketConnectionManager, Depends(get_ws_manager)]
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
-AdminServiceDep = Annotated[AdminService, Depends(get_admin_service)]
 AuditServiceDep = Annotated[AuditService, Depends(get_audit_service)]
-VoiceServiceDep = Annotated[VoiceService, Depends(get_voice_service)]
-KnowledgeServiceDep = Annotated[KnowledgeService, Depends(get_knowledge_service)]
-IssueResolutionServiceDep = Annotated[IssueResolutionService, Depends(get_issue_resolution_service)]
-ConversationServiceDep = Annotated[ConversationService, Depends(get_conversation_service)]
-TicketServiceDep = Annotated[TicketService, Depends(get_ticket_service)]
-NotificationServiceDep = Annotated[NotificationService, Depends(get_notification_service)]
-AIAssistServiceDep = Annotated[AIAssistService, Depends(get_ai_assist_service)]
-AnalyticsServiceDep = Annotated[AnalyticsService, Depends(get_analytics_service)]
 SessionServiceDep = Annotated[SessionService, Depends(get_session_service)]
 RateLimiterDep = Annotated[RateLimiterService, Depends(get_rate_limiter)]
+CustomVoiceModelServiceDep = Annotated[
+    CustomVoiceModelService, Depends(get_custom_voice_model_service)
+]
+WorkspaceSettingsServiceDep = Annotated[
+    WorkspaceSettingsService, Depends(get_workspace_settings_service)
+]
+SpeechAndAIServiceDep = Annotated[SpeechAndAIService, Depends(get_speech_and_ai_service)]
 CurrentUserDep = Annotated[UserRecord, Depends(get_current_user)]

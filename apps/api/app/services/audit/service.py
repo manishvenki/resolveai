@@ -3,15 +3,12 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
 from typing import Any
 
 from app.core.logging import request_id_ctx
 from app.db.repositories.audit_repository import AuditRepository
-from app.db.repositories.auth_repository import compute_total_pages
 from app.models.audit import AuditEventRecord, AuditOutcome
 from app.models.user import utc_now
-from app.schemas.admin import AuditEventPublic, PaginatedAuditLogsPayload
 
 _SENSITIVE_METADATA_KEYS = frozenset(
     {
@@ -52,7 +49,7 @@ def sanitize_metadata(metadata: dict[str, Any] | None) -> dict[str, Any]:
 
 
 class AuditService:
-    """Records and queries sanitized security-sensitive events."""
+    """Records sanitized security-sensitive events."""
 
     def __init__(self, repository: AuditRepository) -> None:
         self._repository = repository
@@ -82,36 +79,3 @@ class AuditService:
             created_at=utc_now(),
         )
         return await self._repository.append_event(event)
-
-    async def query_logs(
-        self,
-        *,
-        event_type: str | None = None,
-        outcome: AuditOutcome | None = None,
-        actor_user_id: str | None = None,
-        target_user_id: str | None = None,
-        search: str | None = None,
-        date_from: datetime | None = None,
-        date_to: datetime | None = None,
-        page: int = 1,
-        page_size: int = 20,
-    ) -> PaginatedAuditLogsPayload:
-        """Query paginated security audit events."""
-        records, total = await self._repository.query_events(
-            event_type=event_type,
-            outcome=outcome,
-            actor_user_id=actor_user_id,
-            target_user_id=target_user_id,
-            search=search,
-            date_from=date_from,
-            date_to=date_to,
-            page=page,
-            page_size=page_size,
-        )
-        return PaginatedAuditLogsPayload(
-            items=[AuditEventPublic.from_record(rec) for rec in records],
-            total=total,
-            page=page,
-            page_size=page_size,
-            total_pages=compute_total_pages(total, page_size),
-        )

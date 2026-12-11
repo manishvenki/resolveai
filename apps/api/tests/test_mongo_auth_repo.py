@@ -7,12 +7,10 @@ from typing import Any
 
 from app.db.repositories.audit_repository import MongoAuditRepository
 from app.db.repositories.auth_repository import MongoAuthRepository
-from app.db.repositories.conversation_repository import MongoConversationRepository
-from app.db.repositories.knowledge_repository import MongoKnowledgeRepository
-from app.db.repositories.operations_repository import MongoOperationsRepository
+from app.db.repositories.workspace_repository import MongoWorkspaceRepository
 from app.models.audit import AuditEventRecord
-from app.models.operations import SupportTicketRecord
 from app.models.user import AuthSessionRecord, SecurityTokenRecord
+from app.models.workspace import CustomVoiceModelRecord, UserSettingsRecord
 
 
 class _FakeAsyncCollection:
@@ -179,103 +177,70 @@ async def test_mongo_audit_repository_creates_expected_indexes_and_appends() -> 
     assert fake_db["security_audit_logs"].docs[0]["id"] == "evt-1"
 
 
-async def test_mongo_knowledge_and_conversation_repositories_create_expected_indexes() -> None:
+async def test_mongo_workspace_repository_creates_expected_indexes_and_persists() -> None:
     fake_db = _FakeAsyncDatabase()
-    kb_repo = MongoKnowledgeRepository(fake_db)  # type: ignore[arg-type]
-    conv_repo = MongoConversationRepository(fake_db)  # type: ignore[arg-type]
+    workspace_repo = MongoWorkspaceRepository(fake_db)  # type: ignore[arg-type]
 
-    await kb_repo.ensure_indexes()
-    await conv_repo.ensure_indexes()
+    await workspace_repo.ensure_indexes()
 
-    kb_idx = {
-        idx.document["name"]: idx.document for idx in fake_db["knowledge_articles"].indexes_created
+    settings_idx = {
+        idx.document["name"]: idx.document for idx in fake_db["user_settings"].indexes_created
     }
-    assert kb_idx["uq_knowledge_id"]["unique"] is True
-    assert kb_idx["txt_knowledge_search"]["default_language"] == "none"
+    assert settings_idx["uq_user_settings_user_id"]["unique"] is True
 
-    conv_idx = {
-        idx.document["name"]: idx.document for idx in fake_db["conversations"].indexes_created
+    custom_idx = {
+        idx.document["name"]: idx.document for idx in fake_db["custom_voice_models"].indexes_created
     }
-    assert conv_idx["uq_conversations_id"]["unique"] is True
-    assert "idx_conversations_user_created" in conv_idx
+    assert custom_idx["uq_custom_voice_id"]["unique"] is True
+    assert custom_idx["uq_custom_voice_user_identifier"]["unique"] is True
+    assert "idx_custom_voice_user_created" in custom_idx
 
-    msg_idx = {
-        idx.document["name"]: idx.document
-        for idx in fake_db["conversation_messages"].indexes_created
-    }
-    assert msg_idx["uq_conv_messages_id"]["unique"] is True
-
-    issue_idx = {
-        idx.document["name"]: idx.document for idx in fake_db["issue_resolutions"].indexes_created
-    }
-    assert issue_idx["uq_issues_conv"]["unique"] is True
-
-    esc_idx = {idx.document["name"]: idx.document for idx in fake_db["escalations"].indexes_created}
-    assert esc_idx["uq_escalations_id"]["unique"] is True
-    assert "idx_escalations_status_priority" in esc_idx
-
-
-async def test_mongo_operations_repository_creates_indexes_and_atomic_assignment() -> None:
-    fake_db = _FakeAsyncDatabase()
-    ops_repo = MongoOperationsRepository(fake_db)  # type: ignore[arg-type]
-
-    await ops_repo.ensure_indexes()
-
-    ticket_idx = {
-        idx.document["name"]: idx.document for idx in fake_db["support_tickets"].indexes_created
-    }
-    assert ticket_idx["uq_tickets_id"]["unique"] is True
-    assert ticket_idx["uq_tickets_number"]["unique"] is True
-    assert "idx_tickets_escalation" in ticket_idx
-    assert "idx_tickets_status_priority_sla" in ticket_idx
-    assert "idx_tickets_agent_status_updated" in ticket_idx
-
-    note_idx = {
-        idx.document["name"]: idx.document
-        for idx in fake_db["ticket_internal_notes"].indexes_created
-    }
-    assert note_idx["uq_ticket_notes_id"]["unique"] is True
-    assert "idx_ticket_notes_ticket_created" in note_idx
-
-    notif_idx = {
-        idx.document["name"]: idx.document for idx in fake_db["notifications"].indexes_created
-    }
-    assert notif_idx["uq_notifications_id"]["unique"] is True
-    assert "idx_notifications_recipient_read_created" in notif_idx
-
-    presence_idx = {
-        idx.document["name"]: idx.document for idx in fake_db["agent_presence"].indexes_created
-    }
-    assert presence_idx["uq_presence_user_id"]["unique"] is True
-
-    # Ensure atomic claim query includes expected_current_agent_id=None condition
     now = datetime.now(UTC)
-    ticket = SupportTicketRecord(
-        id="tkt-1",
-        ticket_number="RES-2026-0001",
-        customer_user_id="cust-1",
-        issue_category="login_problems",
-        subject="Login loop",
-        summary="Summary",
-        status="OPEN",
-        priority="NORMAL",
-        created_by_user_id="cust-1",
-        first_response_due_at=now + timedelta(minutes=60),
-        resolution_due_at=now + timedelta(minutes=1440),
+    cfg = UserSettingsRecord(
+        user_id="user-1",
+        default_tts_language="en",
+        default_tts_model_id=None,
+        speaking_rate=1.25,
+        volume=1.1,
+        sentence_silence=0.1,
+        normalize_audio=True,
+        auto_play_audio=True,
+        stt_model="whisper-large-v3",
+        stt_default_language="en",
+        stt_auto_detect_language=False,
+        translation_model="gemini-2.5-flash",
+        translation_temperature=0.15,
+        translation_source_language="en",
+        translation_target_language="ta",
+        qa_model="gemini-2.5-flash",
+        qa_temperature=0.35,
+        qa_max_tokens=1536,
+        updated_at=now,
     )
-    await ops_repo.create_ticket(ticket)
-    await ops_repo.assign_ticket_atomically(
-        ticket_id="tkt-1",
-        expected_assigned_agent_id=None,
-        require_unassigned=True,
-        fields={
-            "assigned_agent_id": "agent-1",
-            "assigned_agent_name": "Agent One",
-            "status": "ASSIGNED",
-        },
+    await workspace_repo.upsert_settings(cfg)
+    assert len(fake_db["user_settings"].find_one_and_update_calls) == 1
+    flt, upd = fake_db["user_settings"].find_one_and_update_calls[0]
+    assert flt == {"user_id": "user-1"}
+    assert upd["$set"]["speaking_rate"] == 1.25
+
+    model = CustomVoiceModelRecord(
+        id="m-1",
+        user_id="user-1",
+        model_identifier="custom_en_voice",
+        name="Custom English",
+        voice_name="custom-lessac",
+        language_code="en",
+        description="Support test voice",
+        onnx_path="./custom_models/u1/m-1/model.onnx",
+        config_path="./custom_models/u1/m-1/model.onnx.json",
+        onnx_size_bytes=1024,
+        sample_rate_hz=22050,
+        num_speakers=1,
+        status="ready",
+        validation_error=None,
+        created_at=now,
+        updated_at=now,
     )
-    assert len(fake_db["support_tickets"].find_one_and_update_calls) == 1
-    flt, upd = fake_db["support_tickets"].find_one_and_update_calls[0]
-    assert flt["id"] == "tkt-1"
-    assert flt["assigned_agent_id"] is None
-    assert upd["$set"]["assigned_agent_id"] == "agent-1"
+    await workspace_repo.create_custom_model(model)
+    assert len(fake_db["custom_voice_models"].docs) == 1
+    assert fake_db["custom_voice_models"].docs[0]["model_identifier"] == "custom_en_voice"

@@ -4,7 +4,6 @@ import type {
   RegisterResponsePayload,
   SessionSummary,
   UserPublic,
-  UserRole,
 } from "@resolveai/shared";
 import { apiRequest } from "@/lib/api/client";
 
@@ -150,22 +149,6 @@ export async function fetchActiveSessions(): Promise<SessionSummary[]> {
 export async function revokeOwnSession(sessionId: string): Promise<ActionMessagePayload> {
   const res = await apiRequest<ActionMessagePayload>(`/auth/sessions/${sessionId}/revoke`, {
     method: "POST",
-  });
-  return res.data!;
-}
-
-export async function adminFetchUsers(): Promise<UserPublic[]> {
-  const res = await apiRequest<UserPublic[]>("/auth/admin/users");
-  return res.data!;
-}
-
-export async function adminAssignUserRole(
-  userId: string,
-  role: UserRole,
-): Promise<UserPublic> {
-  const res = await apiRequest<UserPublic>(`/auth/admin/users/${userId}/role`, {
-    method: "PATCH",
-    body: JSON.stringify({ role }),
   });
   return res.data!;
 }

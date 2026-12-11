@@ -6,7 +6,7 @@ ResolveAI applies security updates to the `main` branch.
 
 | Version | Supported |
 | --- | --- |
-| `main` (Complete Local Platform) | Yes |
+| `main` | Yes |
 
 ## Reporting a Vulnerability
 
@@ -17,26 +17,18 @@ Instead:
 1. Contact the repository maintainers privately with a detailed description, reproduction steps, and potential impact.
 2. Allow reasonable time for triage and remediation before public disclosure.
 
-## Authentication, Authorization & Operations Security Controls
+## Authentication, Custom Model & Application Security Controls
 
-- **Zero Secrets in Source Control**: Never commit `.env` files, API keys, database connection strings, SMTP credentials, JWT secrets, `.onnx` voice binaries, or customer data. Only `.env.example` templates with placeholder values belong in Git.
-- **Backend-Only Secret Access**: All JWT signing keys (`AUTH_ACCESS_TOKEN_SECRET`, `AUTH_REFRESH_TOKEN_SECRET`), database URIs (`MONGODB_URI`), SMTP credentials, and AI provider keys (`GEMINI_API_KEY`, `GROQ_API_KEY`) live strictly in backend configuration. Frontend `VITE_*` variables carry public values only.
-- **Argon2id Password Hashing**: Passwords use `argon2-cffi` (`Type.ID`) with configurable memory, time, and parallelism parameters, and missing-user login checks run dummy verifications to mitigate timing side-channels.
+- **Zero Secrets in Source Control**: Never commit `.env` files, API keys, database connection strings, SMTP credentials, JWT secrets, `.onnx` / `.onnx.json` model binaries, or private storage directories (`models/`, `custom_models/`).
+- **Backend-Only Secret Access**: `AUTH_ACCESS_TOKEN_SECRET`, `AUTH_REFRESH_TOKEN_SECRET`, `MONGODB_URI`, SMTP credentials, `GEMINI_API_KEY`, and `GROQ_API_KEY` remain strictly in backend environment settings (`apps/api/.env`). Frontend `VITE_*` variables expose public values only.
+- **Argon2id Password Hashing**: Passwords use `argon2-cffi` (`Type.ID`) with configurable memory, time, and parallelism parameters, and missing-user login checks perform constant-work dummy verification.
 - **JWT & Rotating Refresh Sessions**:
-  - Access JWTs are short-lived (`HS256`), validated strictly on `iss`, `aud`, `exp`, `iat`, `sub`, and `token_type`, and stored strictly in React memory (never `localStorage` or `sessionStorage`).
-  - Refresh tokens live in `HttpOnly` cookies (`resolveai_refresh`), are stored in MongoDB only as SHA-256 digests, and rotate atomically on `/api/v1/auth/refresh` with **session-family reuse detection**.
-- **CSRF & Origin Validation**: Cookie-authenticated refresh/logout endpoints enforce `Origin` / `Referer` allowlist validation and a double-submit `X-CSRF-Token` header check.
-- **Google Identity Services & Email Links**: Backend `/api/v1/auth/google` verifies ID tokens against Google public JWKS certificates (`iss`, `aud`, `exp`, `email_verified`) and blocks unverified local account hijacking. Verification and password-reset links use single-use SHA-256 hashed tokens consumed atomically via `find_one_and_update`.
-- **Backend-Enforced RBAC & Lifecycle Governance**:
-  - Roles (`SUPER_ADMIN`, `SUPERVISOR`, `SUPPORT_AGENT`) and granular permissions (`app/core/security.py`) are enforced on every backend route and WebSocket handshake.
-  - Last-active-`SUPER_ADMIN` protections prevent demotion or deactivation of the sole remaining admin; users cannot self-promote or self-suspend; `SUPERVISOR` directory and session views are scoped strictly to `SUPPORT_AGENT` accounts.
-  - Role edits and suspensions revoke all active user sessions immediately.
-- **Support Operations & Human Handoff Isolation**:
-  - **Cross-Agent Scope Guard**: `SUPPORT_AGENT` callers can view only unassigned tickets, tickets assigned to themselves, or tickets linked to their own conversations; reading or mutating another agent's assigned ticket returns `403 FORBIDDEN`.
-  - **Atomic Ticket Assignment**: `MongoOperationsRepository.assign_ticket_atomically` prevents concurrent double-claim races and blocks assignment to inactive or suspended accounts (`409 CONFLICT`).
-  - **Strict Internal Note Isolation**: Staff notes in `ticket_internal_notes` are withheld from customer conversation endpoints (`/api/v1/conversations/{id}`), withheld from AI customer-facing prompts, and hidden from ticket detail responses unless the caller is an authorized staff handler (`assigned_agent_id == actor.id`, unassigned queue handler, supervisor, or admin).
-  - **Human Handoff Ownership Lock**: Once a conversation transitions to `handling_mode="human"`, `ConversationService.process_turn` blocks automated AI customer replies until an authorized handler executes `POST /api/v1/tickets/{ticket_id}/handoff-to-ai`.
-  - **Advisory AI Agent Assist**: Agent-assist suggestions require explicit human review (`advisory_only=True`) and cannot auto-send messages, reassign tickets, or mutate lifecycle state.
-  - **CSV Formula Injection Neutralization**: `sanitize_csv_cell` escapes leading `=`, `+`, `-`, `@`, tab, and carriage-return characters before CSV serialization on `/api/v1/ops/analytics/export.csv`.
-  - **Authenticated Operations WebSocket**: `/api/v1/ws/operations` requires a valid JWT with `tickets:read` or `notifications:read`, routing events strictly to scoped `user:{id}` and authorized `ops:queue` rooms.
-- **Append-Only Audit Logs & Distributed Rate Limiting**: Security and ticket assignment actions record to `security_audit_logs` with recursive secret redaction (`sanitize_metadata`); rate limits persist in MongoDB (`rate_limits`) with TTL expiration.
+  - Access JWTs are short-lived (`HS256`), validated strictly on `iss`, `aud`, `exp`, `iat`, `sub`, and `token_type`, and held only in React memory (never `localStorage` or `sessionStorage`).
+  - Refresh tokens live in `HttpOnly` cookies (`resolveai_refresh`), are hashed with SHA-256 before MongoDB storage, and rotate atomically on `/api/v1/auth/refresh` with **session-family reuse detection**.
+- **CSRF & Origin Validation**: Cookie-authenticated refresh/logout endpoints enforce `Origin` / `Referer` allowlist validation plus double-submit `X-CSRF-Token` validation.
+- **Google Identity Services & Single-Use Email Links**: `/api/v1/auth/google` validates Google ID tokens via Google JWKS certificates (`iss`, `aud`, `exp`, `email_verified`) and prevents unverified account hijacking. Verification and password-reset tokens are stored as SHA-256 digests and consumed atomically.
+- **Custom Piper Voice Model Upload Safeguards**:
+  - Strict model identifier slug validation (`^[a-z0-9][a-z0-9._-]{1,63}$`), explicit file extension enforcement (`.onnx` and `.onnx.json`), and size caps (`CUSTOM_MODEL_MAX_SIZE_MB=150`, JSON config max `2 MB`).
+  - Path traversal rejection and canonical UUID-scoped private directories (`CUSTOM_MODELS_DIR/<user_id>/<uuid>/`) verified via `Path.is_relative_to`, completely separate from built-in models (`PIPER_MODELS_DIR`) and never exposed over static URLs.
+  - Files are never executed as scripts; JSON structure and live `PiperVoice.load()` + `synthesize_wav()` verification must succeed before a model is persisted as `ready`.
+- **Append-Only Security Audit Logs & Rate Limiting**: Authentication lifecycle events write sanitized metadata to `security_audit_logs`; login and sensitive endpoints enforce MongoDB TTL-backed rate limits.

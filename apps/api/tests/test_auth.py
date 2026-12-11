@@ -565,19 +565,19 @@ def test_rbac_enforcement_and_privilege_escalation_prevention() -> None:
         assert admin_record is not None
         asyncio.run(repo.update_user_fields(admin_record.id, {"role": UserRole.SUPER_ADMIN.value}))
 
-        # Agent cannot access admin endpoints
+        # Standard user cannot access system diagnostic routes or legacy admin routes
         agent_login = client.post(
             "/api/v1/auth/login",
             json={"email": "agent@resolveai.io", "password": STRONG_PASSWORD},
         )
         agent_token = agent_login.json()["data"]["access_token"]
-        forbidden = client.get(
-            "/api/v1/auth/admin/users",
+        forbidden = client.post(
+            "/api/v1/system/verify-providers",
             headers={"Authorization": f"Bearer {agent_token}"},
         )
         assert forbidden.status_code == 403
 
-        # Agent profile update cannot escalate role
+        # Standard user profile update cannot escalate role
         patch_me = client.patch(
             "/api/v1/auth/me",
             headers={"Authorization": f"Bearer {agent_token}"},
@@ -586,27 +586,18 @@ def test_rbac_enforcement_and_privilege_escalation_prevention() -> None:
         assert patch_me.status_code == 200
         assert patch_me.json()["data"]["role"] == "SUPPORT_AGENT"
 
-        # SUPER_ADMIN can list users and promote agent to SUPERVISOR
+        # SUPER_ADMIN has Permission.SYSTEM_READ
         admin_login = client.post(
             "/api/v1/auth/login",
             json={"email": "admin@resolveai.io", "password": STRONG_PASSWORD},
         )
         admin_token = admin_login.json()["data"]["access_token"]
-        users_res = client.get(
-            "/api/v1/auth/admin/users",
+        verify_res = client.post(
+            "/api/v1/system/verify-providers",
             headers={"Authorization": f"Bearer {admin_token}"},
         )
-        assert users_res.status_code == 200
-        agent_id = next(
-            u["id"] for u in users_res.json()["data"] if u["email"] == "agent@resolveai.io"
-        )
-        promote_res = client.patch(
-            f"/api/v1/auth/admin/users/{agent_id}/role",
-            headers={"Authorization": f"Bearer {admin_token}"},
-            json={"role": "SUPERVISOR"},
-        )
-        assert promote_res.status_code == 200
-        assert promote_res.json()["data"]["role"] == "SUPERVISOR"
+        assert verify_res.status_code == 200
+        assert "gemini" in verify_res.json()["data"]
 
 
 def test_rate_limiting_and_production_cookie_constraints() -> None:

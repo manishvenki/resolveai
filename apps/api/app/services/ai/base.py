@@ -56,12 +56,14 @@ class TranscriptionRequest(BaseModel):
     filename: str = Field(default="audio.webm")
     mime_type: str = Field(default="audio/webm")
     language_hint: str | None = None
+    model: str | None = None
 
 
 class TranscriptionResult(BaseModel):
     """Normalized speech-to-text transcript output."""
 
     provider_id: str
+    model: str | None = None
     text: str
     detected_language: str | None = None
     duration_seconds: float | None = Field(default=None, ge=0.0)
@@ -75,6 +77,12 @@ class SynthesisRequest(BaseModel):
     voice_id: str | None = None
     language_code: str = Field(default="en")
     sample_rate_hz: int = Field(default=22050, ge=8000, le=48000)
+    speaking_rate: float = Field(default=1.0, ge=0.5, le=2.0)
+    volume: float = Field(default=1.0, ge=0.1, le=2.0)
+    sentence_silence: float = Field(default=0.0, ge=0.0, le=2.0)
+    normalize_audio: bool = True
+    model_path_override: str | None = None
+    config_path_override: str | None = None
 
 
 class SynthesisResult(BaseModel):
@@ -84,6 +92,7 @@ class SynthesisResult(BaseModel):
     audio_bytes: bytes
     mime_type: str = "audio/wav"
     sample_rate_hz: int
+    voice_id: str | None = None
 
 
 class AIProviderBase(ABC):

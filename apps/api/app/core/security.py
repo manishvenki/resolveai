@@ -29,118 +29,45 @@ class Permission(StrEnum):
     PROFILE_READ = "profile:read"
     PROFILE_WRITE = "profile:write"
 
-    # Support operations & Voice AI
-    CONVERSATIONS_READ = "conversations:read"
-    CONVERSATIONS_WRITE = "conversations:write"
-    CALLS_READ = "calls:read"
-    CALLS_WRITE = "calls:write"
-    CALLS_MONITOR = "calls:monitor"
-    TICKETS_READ = "tickets:read"
-    TICKETS_CREATE = "tickets:create"
-    TICKETS_WRITE = "tickets:write"
-    TICKETS_UPDATE = "tickets:update"
-    TICKETS_ASSIGN = "tickets:assign"
-    TICKETS_REASSIGN = "tickets:reassign"
-    TICKETS_CLOSE = "tickets:close"
-    TICKETS_REOPEN = "tickets:reopen"
-    TICKETS_INTERNAL_NOTE = "tickets:internal_note"
-    TICKETS_PRIORITY = "tickets:priority"
-    CUSTOMERS_READ = "customers:read"
-    KNOWLEDGE_READ = "knowledge:read"
-    KNOWLEDGE_WRITE = "knowledge:write"
-    ESCALATIONS_READ = "escalations:read"
-    ESCALATIONS_ASSIGN = "escalations:assign"
-    ESCALATIONS_UPDATE = "escalations:update"
-    ESCALATIONS_MANAGE = "escalations:manage"
-    AGENTS_READ = "agents:read"
-    AGENTS_PRESENCE = "agents:presence"
-    AGENTS_MANAGE = "agents:manage"
-    NOTIFICATIONS_READ = "notifications:read"
-    NOTIFICATIONS_MANAGE = "notifications:manage"
-    ANALYTICS_READ = "analytics:read"
-    AI_ASSIST = "ai:assist"
+    # Five primary product modules
+    TTS_USE = "tts:use"
+    STT_USE = "stt:use"
+    TRANSLATE_USE = "translate:use"
+    QA_USE = "qa:use"
+    SETTINGS_READ = "settings:read"
+    SETTINGS_WRITE = "settings:write"
+    MODELS_READ = "models:read"
+    MODELS_MANAGE = "models:manage"
 
-    # Administration & user lifecycle
-    USERS_READ = "users:read"
-    USERS_CREATE = "users:create"
-    USERS_UPDATE = "users:update"
-    USERS_SUSPEND = "users:suspend"
-    USERS_ACTIVATE = "users:activate"
-    USERS_MANAGE = "users:manage"
-    ROLES_ASSIGN = "roles:assign"
-
-    # Session & audit administration
-    SESSIONS_READ = "sessions:read"
-    SESSIONS_REVOKE = "sessions:revoke"
-    AUDIT_READ = "audit:read"
-
-    # System administration
+    # System administration / live provider diagnostics
     SYSTEM_READ = "system:read"
-    SYSTEM_CONFIGURE = "system:configure"
-    SYSTEM_ADMIN = "system:admin"
 
 
-_AGENT_PERMISSIONS: frozenset[Permission] = frozenset(
+_USER_PERMISSIONS: frozenset[Permission] = frozenset(
     {
         Permission.PROFILE_READ,
         Permission.PROFILE_WRITE,
-        Permission.CONVERSATIONS_READ,
-        Permission.CONVERSATIONS_WRITE,
-        Permission.CALLS_READ,
-        Permission.CALLS_WRITE,
-        Permission.TICKETS_READ,
-        Permission.TICKETS_CREATE,
-        Permission.TICKETS_WRITE,
-        Permission.TICKETS_UPDATE,
-        Permission.TICKETS_CLOSE,
-        Permission.TICKETS_REOPEN,
-        Permission.TICKETS_INTERNAL_NOTE,
-        Permission.TICKETS_PRIORITY,
-        Permission.AGENTS_PRESENCE,
-        Permission.NOTIFICATIONS_READ,
-        Permission.NOTIFICATIONS_MANAGE,
-        Permission.AI_ASSIST,
-        Permission.CUSTOMERS_READ,
-        Permission.KNOWLEDGE_READ,
+        Permission.TTS_USE,
+        Permission.STT_USE,
+        Permission.TRANSLATE_USE,
+        Permission.QA_USE,
+        Permission.SETTINGS_READ,
+        Permission.SETTINGS_WRITE,
+        Permission.MODELS_READ,
+        Permission.MODELS_MANAGE,
     }
 )
 
-_SUPERVISOR_PERMISSIONS: frozenset[Permission] = _AGENT_PERMISSIONS | frozenset(
+_SUPERVISOR_PERMISSIONS: frozenset[Permission] = _USER_PERMISSIONS | frozenset(
     {
-        Permission.CALLS_MONITOR,
-        Permission.TICKETS_ASSIGN,
-        Permission.TICKETS_REASSIGN,
-        Permission.KNOWLEDGE_WRITE,
-        Permission.ESCALATIONS_READ,
-        Permission.ESCALATIONS_ASSIGN,
-        Permission.ESCALATIONS_UPDATE,
-        Permission.ESCALATIONS_MANAGE,
-        Permission.AGENTS_READ,
-        Permission.AGENTS_MANAGE,
-        Permission.ANALYTICS_READ,
-        Permission.USERS_READ,
-        Permission.SESSIONS_READ,
         Permission.SYSTEM_READ,
     }
 )
 
-_SUPER_ADMIN_PERMISSIONS: frozenset[Permission] = _SUPERVISOR_PERMISSIONS | frozenset(
-    {
-        Permission.USERS_CREATE,
-        Permission.USERS_UPDATE,
-        Permission.USERS_SUSPEND,
-        Permission.USERS_ACTIVATE,
-        Permission.USERS_MANAGE,
-        Permission.ROLES_ASSIGN,
-        Permission.SESSIONS_REVOKE,
-        Permission.AUDIT_READ,
-        Permission.SYSTEM_CONFIGURE,
-        Permission.SYSTEM_ADMIN,
-    }
-)
+_SUPER_ADMIN_PERMISSIONS: frozenset[Permission] = _SUPERVISOR_PERMISSIONS
 
 ROLE_PERMISSIONS: dict[UserRole, frozenset[Permission]] = {
-    UserRole.SUPPORT_AGENT: _AGENT_PERMISSIONS,
+    UserRole.SUPPORT_AGENT: _USER_PERMISSIONS,
     UserRole.SUPERVISOR: _SUPERVISOR_PERMISSIONS,
     UserRole.SUPER_ADMIN: _SUPER_ADMIN_PERMISSIONS,
 }

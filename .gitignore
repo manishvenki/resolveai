@@ -47,6 +47,8 @@ pnpm-debug.log*
 *.onnx.json
 /models/
 /apps/api/models/
+/custom_models/
+/apps/api/custom_models/
 audio_cache/
 tmp/
 

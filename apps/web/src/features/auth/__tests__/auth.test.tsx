@@ -15,7 +15,18 @@ const SAMPLE_AGENT = {
   full_name: "Alex Agent",
   email: "alex@resolveai.test",
   role: "SUPPORT_AGENT",
-  permissions: ["profile:read", "profile:write", "calls:read"],
+  permissions: [
+    "profile:read",
+    "profile:write",
+    "tts:use",
+    "stt:use",
+    "translate:use",
+    "qa:use",
+    "settings:read",
+    "settings:write",
+    "models:read",
+    "models:manage",
+  ],
   is_email_verified: true,
   is_active: true,
   status: "active",
@@ -25,15 +36,6 @@ const SAMPLE_AGENT = {
   created_at: "2026-12-09T00:00:00Z",
   updated_at: "2026-12-09T00:00:00Z",
   last_login_at: "2026-12-09T00:00:00Z",
-};
-
-const SAMPLE_ADMIN = {
-  ...SAMPLE_AGENT,
-  id: "admin-1",
-  full_name: "Primary Admin",
-  email: "admin@resolveai.test",
-  role: "SUPER_ADMIN",
-  permissions: ["users:read", "users:create", "users:update", "users:suspend", "users:activate", "roles:assign", "sessions:read", "sessions:revoke", "audit:read", "system:read", "profile:read", "profile:write"],
 };
 
 function apiOk(data: unknown) {
@@ -221,8 +223,7 @@ describe("ResolveAI Frontend Authentication Flows", () => {
     expect(await screen.findByRole("heading", { name: /Sign in to ResolveAI/i })).toBeInTheDocument();
   });
 
-  it("enforces role-aware routes and restores session + logout", async () => {
-    let activeUser = SAMPLE_AGENT;
+  it("restores authenticated session into five-module shell and signs out cleanly", async () => {
     let refreshShouldFail = false;
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -235,7 +236,7 @@ describe("ResolveAI Frontend Authentication Flows", () => {
           access_token: "fresh-jwt-token",
           token_type: "Bearer",
           expires_in_seconds: 900,
-          user: activeUser,
+          user: SAMPLE_AGENT,
         });
       }
       if (url.endsWith("/auth/logout")) {
@@ -252,46 +253,26 @@ describe("ResolveAI Frontend Authentication Flows", () => {
           dependencies: { database: { status: "healthy" }, ai_providers: {} },
         });
       }
-      if (url.endsWith("/system/modules")) {
-        return apiOk({
-          product: "ResolveAI",
-          tagline: "Intelligent Voice Support",
-          api_version: "0.1.0",
-          stage: "Stage 2",
-          websocket_ready: true,
-          database_driver: "pymongo.AsyncMongoClient",
-          modules: [],
-        });
-      }
-      if (url.includes("/admin/users")) {
-        return apiOk({
-          items: [SAMPLE_ADMIN, SAMPLE_AGENT],
-          total: 2,
-          page: 1,
-          page_size: 15,
-          total_pages: 1,
-        });
+      if (url.endsWith("/auth/sessions")) {
+        return apiOk([]);
       }
       return apiOk({});
     });
 
     const user = userEvent.setup();
 
-    // SUPPORT_AGENT visiting SUPER_ADMIN route sees Access Denied
-    const view1 = renderAppAt("/admin/users");
-    expect(await screen.findByText(/Access Denied/i)).toBeInTheDocument();
-    view1.unmount();
+    renderAppAt("/profile");
+    expect(await screen.findByText(SAMPLE_AGENT.email)).toBeInTheDocument();
 
-    // SUPER_ADMIN restores session and accesses User & Role Administration
-    activeUser = SAMPLE_ADMIN;
-    renderAppAt("/admin/users");
-    expect(
-      await screen.findByRole("heading", { name: /User & Role Administration/i }),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Primary Admin")).toBeInTheDocument();
+    // Verify primary navigation holds the 5 modules cleanly
+    expect(screen.getByRole("link", { name: "Text-to-Speech" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Speech-to-Text" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Language Translation" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "English Q&A" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Settings" })).toBeInTheDocument();
 
     // Logout clears session and navigates back to /login
-    await user.click(screen.getByRole("button", { name: /Sign Out/i }));
+    await user.click(screen.getByRole("button", { name: /^Sign Out$/i }));
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /Sign in to ResolveAI/i })).toBeInTheDocument();
     });
