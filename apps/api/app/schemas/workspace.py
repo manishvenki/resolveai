@@ -8,7 +8,11 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.models.workspace import VoiceModelSource, VoiceModelStatus
+from app.models.workspace import (
+    TransliterationConvention,
+    VoiceModelSource,
+    VoiceModelStatus,
+)
 from app.services.ai.base import ProviderHealth
 
 CUSTOM_MODEL_ID_REGEX = re.compile(r"^[a-z0-9][a-z0-9._-]{1,63}$")
@@ -102,6 +106,11 @@ class UserSettingsPublic(BaseModel):
     translation_temperature: float
     translation_source_language: str | None = None
     translation_target_language: str
+    translation_auto_translate: bool = False
+    translation_auto_speak: bool = False
+    translation_auto_detect_source: bool = True
+    translation_transliteration_enabled: bool = True
+    translation_transliteration_system: TransliterationConvention = "standard"
     qa_provider: str = "gemini"
     qa_model: str
     qa_temperature: float
@@ -126,6 +135,11 @@ class UpdateUserSettingsRequest(BaseModel):
     translation_temperature: float | None = Field(default=None, ge=0.0, le=1.0)
     translation_source_language: str | None = None
     translation_target_language: str | None = None
+    translation_auto_translate: bool | None = None
+    translation_auto_speak: bool | None = None
+    translation_auto_detect_source: bool | None = None
+    translation_transliteration_enabled: bool | None = None
+    translation_transliteration_system: TransliterationConvention | None = None
     qa_model: str | None = None
     qa_temperature: float | None = Field(default=None, ge=0.0, le=1.5)
     qa_max_tokens: int | None = Field(default=None, ge=128, le=4096)
@@ -193,6 +207,8 @@ class TranslateRequest(BaseModel):
     target_language: str = Field(min_length=2, max_length=16)
     model: str | None = None
     temperature: float | None = Field(default=None, ge=0.0, le=1.0)
+    include_transliteration: bool | None = None
+    transliteration_system: TransliterationConvention | None = None
 
     @field_validator("text")
     @classmethod
@@ -212,6 +228,10 @@ class TranslateResponsePayload(BaseModel):
     target_language: str
     original_text: str
     translated_text: str
+    transliteration: str | None = None
+    transliteration_system: str | None = None
+    transliteration_available: bool = False
+    transliteration_note: str | None = None
 
 
 class QAHistoryMessage(BaseModel):

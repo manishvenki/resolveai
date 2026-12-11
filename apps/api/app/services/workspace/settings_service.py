@@ -9,6 +9,7 @@ from app.core.exceptions import ValidationAppError
 from app.db.repositories.workspace_repository import WorkspaceRepository
 from app.models.workspace import (
     UserSettingsRecord,
+    build_default_settings,
     list_allowed_gemini_models,
     list_allowed_stt_models,
 )
@@ -32,31 +33,6 @@ from app.services.voice.languages import (
 from app.services.workspace.custom_models_service import CustomVoiceModelService
 
 
-def build_default_settings(user_id: str, settings: Settings) -> UserSettingsRecord:
-    """Create initial defaults aligned with configured environment models."""
-    return UserSettingsRecord(
-        user_id=user_id,
-        default_tts_language="en",
-        default_tts_model_id=None,
-        speaking_rate=1.0,
-        volume=1.0,
-        sentence_silence=0.0,
-        normalize_audio=True,
-        auto_play_audio=True,
-        stt_model=settings.groq_whisper_model,
-        stt_default_language="en",
-        stt_auto_detect_language=True,
-        translation_model=settings.gemini_model,
-        translation_temperature=0.2,
-        translation_source_language=None,
-        translation_target_language="hi",
-        qa_model=settings.gemini_model,
-        qa_temperature=0.3,
-        qa_max_tokens=1024,
-        updated_at=datetime.now(UTC),
-    )
-
-
 def settings_to_public(record: UserSettingsRecord) -> UserSettingsPublic:
     """Map internal UserSettingsRecord to API response schema."""
     return UserSettingsPublic(
@@ -77,6 +53,11 @@ def settings_to_public(record: UserSettingsRecord) -> UserSettingsPublic:
         translation_temperature=record.translation_temperature,
         translation_source_language=record.translation_source_language,
         translation_target_language=record.translation_target_language,
+        translation_auto_translate=record.translation_auto_translate,
+        translation_auto_speak=record.translation_auto_speak,
+        translation_auto_detect_source=record.translation_auto_detect_source,
+        translation_transliteration_enabled=record.translation_transliteration_enabled,
+        translation_transliteration_system=record.translation_transliteration_system,
         qa_provider="gemini",
         qa_model=record.qa_model,
         qa_temperature=record.qa_temperature,
@@ -215,6 +196,40 @@ class WorkspaceSettingsService:
                     f"Unsupported language '{raw_tgt}' for 'translation_target_language'."
                 )
             current.translation_target_language = tgt_cfg.code
+
+        if (
+            "translation_auto_translate" in data
+            and data["translation_auto_translate"] is not None
+        ):
+            current.translation_auto_translate = bool(data["translation_auto_translate"])
+
+        if "translation_auto_speak" in data and data["translation_auto_speak"] is not None:
+            current.translation_auto_speak = bool(data["translation_auto_speak"])
+
+        if (
+            "translation_auto_detect_source" in data
+            and data["translation_auto_detect_source"] is not None
+        ):
+            current.translation_auto_detect_source = bool(data["translation_auto_detect_source"])
+
+        if (
+            "translation_transliteration_enabled" in data
+            and data["translation_transliteration_enabled"] is not None
+        ):
+            current.translation_transliteration_enabled = bool(
+                data["translation_transliteration_enabled"]
+            )
+
+        if (
+            "translation_transliteration_system" in data
+            and data["translation_transliteration_system"] is not None
+        ):
+            sys_val = str(data["translation_transliteration_system"])
+            if sys_val not in {"standard", "iso", "simplified"}:
+                raise ValidationAppError(
+                    f"Unsupported transliteration convention '{sys_val}'."
+                )
+            current.translation_transliteration_system = sys_val  # type: ignore[assignment]
 
         if "qa_model" in data and data["qa_model"] is not None:
             qa_model = str(data["qa_model"]).strip()

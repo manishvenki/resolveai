@@ -56,6 +56,11 @@ const WORKSPACE_FIXTURE: SettingsWorkspacePayload = {
     translation_temperature: 0.2,
     translation_source_language: "en",
     translation_target_language: "hi",
+    translation_auto_translate: false,
+    translation_auto_speak: false,
+    translation_auto_detect_source: true,
+    translation_transliteration_enabled: true,
+    translation_transliteration_system: "standard",
     qa_provider: "gemini",
     qa_model: "gemini-2.5-flash",
     qa_temperature: 0.3,
@@ -245,17 +250,21 @@ describe("ResolveAI Five-Module Product & Settings Flows", () => {
       writable: true,
       value: vi.fn(),
     });
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  function installDefaultFetchMock(overrides?: (url: string, init?: RequestInit) => Response | null) {
+  function installDefaultFetchMock(
+    overrides?: (url: string, init?: RequestInit) => Response | null | Promise<Response | null>,
+  ) {
     return vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = String(input);
       if (overrides) {
-        const custom = overrides(url, init);
+        const custom = await overrides(url, init);
         if (custom) return custom;
       }
       if (url.endsWith("/auth/refresh")) {
@@ -363,6 +372,10 @@ describe("ResolveAI Five-Module Product & Settings Flows", () => {
           target_language: "hi",
           original_text: "Good morning",
           translated_text: "सुप्रभात",
+          transliteration: "Suprabhat",
+          transliteration_system: "standard",
+          transliteration_available: true,
+          transliteration_note: null,
         });
       }
       if (url.endsWith("/qa/ask") && init?.method === "POST") {
@@ -383,6 +396,9 @@ describe("ResolveAI Five-Module Product & Settings Flows", () => {
     await user.type(trInput, "Good morning");
     await user.click(screen.getByRole("button", { name: /^Translate$/i }));
     expect(await screen.findByDisplayValue("सुप्रभात")).toBeInTheDocument();
+    expect(screen.getByLabelText("Romanized transliteration output")).toHaveTextContent(
+      "Suprabhat",
+    );
     view1.unmount();
 
     renderAt("/qa");
@@ -474,4 +490,203 @@ describe("ResolveAI Five-Module Product & Settings Flows", () => {
     await user.click(screen.getByRole("button", { name: /Remove Model/i }));
     expect(await screen.findByText(/Removed custom voice model/i)).toBeInTheDocument();
   }, 15000);
+
+  it("debounces auto-translate, ignores stale responses, and respects manual mode", async () => {
+    let translateCalls = 0;
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+
+    const fetchMock = installDefaultFetchMock(async (url, init) => {
+      if (url.endsWith("/settings") && init?.method === "PUT") {
+        const parsed = JSON.parse(String(init.body));
+        return apiOk({ ...WORKSPACE_FIXTURE.settings, ...parsed });
+      }
+      if (url.endsWith("/translate") && init?.method === "POST") {
+        translateCalls += 1;
+        const body = JSON.parse(String(init.body));
+        if (body.text === "First slow text") {
+          await firstGate;
+          return apiOk({
+            provider_id: "gemini",
+            model: "gemini-3.5-flash-lite",
+            source_language: "en",
+            target_language: "hi",
+            original_text: "First slow text",
+            translated_text: "पहला धीमा पाठ",
+            transliteration: "Pehla dheema paath",
+            transliteration_system: "standard",
+            transliteration_available: true,
+            transliteration_note: null,
+          });
+        }
+        return apiOk({
+          provider_id: "gemini",
+          model: "gemini-3.5-flash-lite",
+          source_language: "en",
+          target_language: "hi",
+          original_text: body.text,
+          translated_text: `अनुवाद: ${body.text}`,
+          transliteration: `Anuvaad: ${body.text}`,
+          transliteration_system: "standard",
+          transliteration_available: true,
+          transliteration_note: null,
+        });
+      }
+      return null;
+    });
+
+    const user = userEvent.setup({ delay: null });
+    renderAt("/translate");
+    const trInput = await screen.findByLabelText("Source Text");
+
+    // Stale response guard in manual mode
+    await user.type(trInput, "First slow text");
+    await user.click(screen.getByRole("button", { name: /^Translate$/i }));
+
+    await user.clear(trInput);
+    await user.type(trInput, "Newer fast text");
+    await user.click(screen.getByRole("button", { name: /^Translat/i }));
+    expect(await screen.findByDisplayValue("अनुवाद: Newer fast text")).toBeInTheDocument();
+
+    // Release slow stale request and verify newer translation stays intact
+    releaseFirst();
+    await new Promise((r) => setTimeout(r, 40));
+    expect(screen.getByLabelText("Translated text output")).toHaveValue("अनुवाद: Newer fast text");
+
+    // Enable Auto Translate -> persists setting & debounces fast typing (~700ms)
+    const callsBeforeAuto = translateCalls;
+    await user.click(screen.getByLabelText("Auto Translate"));
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining("/settings"),
+      expect.objectContaining({
+        method: "PUT",
+        body: expect.stringContaining('"translation_auto_translate":true'),
+      }),
+    );
+
+    await user.clear(trInput);
+    await user.type(trInput, "Live voice message");
+    // Immediately after typing, debounce should prevent firing yet
+    expect(translateCalls).toBe(callsBeforeAuto);
+
+    await waitFor(
+      () => {
+        expect(screen.getByLabelText("Translated text output")).toHaveValue(
+          "अनुवाद: Live voice message",
+        );
+      },
+      { timeout: 2500 },
+    );
+    expect(translateCalls).toBe(callsBeforeAuto + 1);
+  });
+
+  it("captures microphone voice input into Source Text and plays/caches native audio", async () => {
+    const trackStop = vi.fn();
+    const getUserMediaMock = vi.fn().mockResolvedValue({
+      getTracks: () => [{ stop: trackStop }],
+    });
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia: getUserMediaMock },
+    });
+
+    class FakeMediaRecorder {
+      static isTypeSupported = vi.fn(() => true);
+      state: "inactive" | "recording" = "inactive";
+      mimeType = "audio/webm";
+      ondataavailable: ((e: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      start() {
+        this.state = "recording";
+      }
+      stop() {
+        this.state = "inactive";
+        this.ondataavailable?.({ data: new Blob(["audio"], { type: "audio/webm" }) });
+        this.onstop?.();
+      }
+    }
+    vi.stubGlobal("MediaRecorder", FakeMediaRecorder);
+
+    let ttsCalls = 0;
+    const fetchMock = installDefaultFetchMock((url, init) => {
+      if (url.endsWith("/stt/transcribe") && init?.method === "POST") {
+        return apiOk({
+          provider_id: "groq_whisper",
+          model: "whisper-large-v3-turbo",
+          text: "How are you doing today?",
+          detected_language: "en",
+          duration_seconds: 1.4,
+          confidence: 0.95,
+          mode: "external_api_turn_based",
+        });
+      }
+      if (url.endsWith("/translate") && init?.method === "POST") {
+        return apiOk({
+          provider_id: "gemini",
+          model: "gemini-3.5-flash-lite",
+          source_language: "en",
+          target_language: "hi",
+          original_text: "How are you doing today?",
+          translated_text: "आज आप कैसे हैं?",
+          transliteration: "Aaj aap kaise hain?",
+          transliteration_system: "standard",
+          transliteration_available: true,
+          transliteration_note: null,
+        });
+      }
+      if (url.endsWith("/tts/synthesize") && init?.method === "POST") {
+        ttsCalls += 1;
+        return new Response("RIFFmockwav", {
+          status: 200,
+          headers: { "Content-Type": "audio/wav" },
+        });
+      }
+      if (url.endsWith("/settings") && init?.method === "PUT") {
+        const parsed = JSON.parse(String(init.body));
+        return apiOk({ ...WORKSPACE_FIXTURE.settings, ...parsed });
+      }
+      return null;
+    });
+
+    const user = userEvent.setup({ delay: null });
+    renderAt("/translate");
+
+    await user.click(await screen.findByRole("button", { name: "Start voice input" }));
+    await user.click(await screen.findByRole("button", { name: "Stop voice input" }));
+
+    expect(await screen.findByDisplayValue("How are you doing today?")).toBeInTheDocument();
+    expect(trackStop).toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: /^Translate$/i }));
+    expect(await screen.findByDisplayValue("आज आप कैसे हैं?")).toBeInTheDocument();
+
+    // Speak translation fetches Piper WAV for the native script & caches it
+    await user.click(screen.getByRole("button", { name: "Speak translation" }));
+    await waitFor(() => expect(ttsCalls).toBe(1));
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining("/tts/synthesize"),
+      expect.objectContaining({
+        method: "POST",
+        body: expect.stringContaining('"language_code":"hi"'),
+      }),
+    );
+
+    // Pause + replay uses cached audio without calling /tts/synthesize again
+    await user.click(await screen.findByRole("button", { name: "Pause translation audio" }));
+    await user.click(await screen.findByRole("button", { name: "Speak translation" }));
+    expect(ttsCalls).toBe(1);
+
+    // Explicit Regenerate Audio bypasses cache
+    await user.click(screen.getByRole("button", { name: /Regenerate Audio/i }));
+    await waitFor(() => expect(ttsCalls).toBe(2));
+
+    // Microphone permission denial surfaces explicit guidance without crashing
+    getUserMediaMock.mockRejectedValueOnce(new DOMException("Denied", "NotAllowedError"));
+    await user.click(screen.getByRole("button", { name: "Start voice input" }));
+    expect(
+      await screen.findByText(/Microphone permission denied or unavailable/i),
+    ).toBeInTheDocument();
+  });
 });

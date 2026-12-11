@@ -46,6 +46,17 @@ def _settings_from_doc(doc: dict[str, Any]) -> UserSettingsRecord:
             else None
         ),
         translation_target_language=str(doc["translation_target_language"]),
+        translation_auto_translate=bool(doc.get("translation_auto_translate", False)),
+        translation_auto_speak=bool(doc.get("translation_auto_speak", False)),
+        translation_auto_detect_source=bool(doc.get("translation_auto_detect_source", True)),
+        translation_transliteration_enabled=bool(
+            doc.get("translation_transliteration_enabled", True)
+        ),
+        translation_transliteration_system=(
+            doc["translation_transliteration_system"]
+            if doc.get("translation_transliteration_system") in {"standard", "iso", "simplified"}
+            else "standard"
+        ),
         qa_model=str(doc["qa_model"]),
         qa_temperature=float(doc["qa_temperature"]),
         qa_max_tokens=int(doc["qa_max_tokens"]),

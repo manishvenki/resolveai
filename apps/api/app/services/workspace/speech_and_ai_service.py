@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import re
+
 from app.core.config import Settings
-from app.core.exceptions import ValidationAppError
+from app.core.exceptions import ServiceUnavailableError, ValidationAppError
 from app.models.workspace import list_allowed_gemini_models, list_allowed_stt_models
 from app.schemas.workspace import (
     EnglishQARequest,
@@ -31,6 +33,26 @@ from app.services.voice.languages import (
 from app.services.voice.service import VoiceService
 from app.services.workspace.custom_models_service import CustomVoiceModelService
 from app.services.workspace.settings_service import WorkspaceSettingsService
+
+LATIN_SCRIPT_LANGUAGES: frozenset[str] = frozenset(
+    {"en", "fr", "es", "de", "it", "pt", "nl", "tr"}
+)
+_LATIN_LETTER_RE = re.compile(r"[A-Za-z\u00C0-\u024F\u1E00-\u1EFF]")
+_NON_LATIN_SCRIPT_RE = re.compile(
+    r"[\u0400-\u04FF\u0600-\u06FF\u0900-\u0D7F\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]"
+)
+
+
+def _is_valid_latin_transliteration(value: str | None) -> bool:
+    """Confirm transliteration uses Latin letters cleanly without unromanized target script."""
+    if not value:
+        return False
+    cleaned = value.strip()
+    if not cleaned:
+        return False
+    if _NON_LATIN_SCRIPT_RE.search(cleaned):
+        return False
+    return bool(_LATIN_LETTER_RE.search(cleaned))
 
 
 class SpeechAndAIService:
@@ -193,23 +215,73 @@ class SpeechAndAIService:
             if payload.temperature is not None
             else user_cfg.translation_temperature
         )
+        include_translit = (
+            payload.include_transliteration
+            if payload.include_transliteration is not None
+            else user_cfg.translation_transliteration_enabled
+        )
+        translit_style = (
+            payload.transliteration_system or user_cfg.translation_transliteration_system
+        )
+        target_is_latin = target_code in LATIN_SCRIPT_LANGUAGES
+        request_translit = include_translit and not target_is_latin
 
         source_instruction = (
             f"from {source_cfg.name} ({source_cfg.code}) "
             if source_cfg is not None
             else "automatically detecting the source language "
         )
+        style_guidance = {
+            "standard": (
+                "natural phonetic Latin spelling readable by English speakers "
+                "(e.g. 'आप कैसे हैं?' -> 'Aap kaise hain?', 'お元気ですか？' -> 'Ogenki desu ka?')"
+            ),
+            "iso": (
+                "scholarly ISO/standard romanization preserving exact phoneme distinctions "
+                "(e.g. ISO 15919 / Hepburn / Revised Romanization)"
+            ),
+            "simplified": (
+                "plain ASCII Latin letters without diacritical marks "
+                "using natural syllable pronunciation"
+            ),
+        }.get(translit_style, "natural phonetic Latin spelling")
+
+        if request_translit:
+            translit_rules = (
+                f"- Also produce 'transliteration': the phonetic pronunciation of "
+                f"'translated_text' written in Latin/English characters using {style_guidance}.\n"
+                "- CRITICAL: 'transliteration' MUST pronounce the translated_text in the "
+                "target language — NEVER return an English translation as transliteration.\n"
+                "- Set 'transliteration_system' to the convention used (or null if unavailable).\n"
+            )
+            schema_example = (
+                '{"detected_source_language": "<2-letter code>", '
+                '"translated_text": "<translation in target native script>", '
+                '"transliteration": "<phonetic Latin script or null>", '
+                '"transliteration_system": "<convention name or null>"}'
+            )
+        else:
+            translit_rules = (
+                "- Set 'transliteration' to null and 'transliteration_system' to null.\n"
+            )
+            schema_example = (
+                '{"detected_source_language": "<2-letter code>", '
+                '"translated_text": "<translation in target native script>", '
+                '"transliteration": null, '
+                '"transliteration_system": null}'
+            )
+
         system_prompt = (
-            "You are a precise multilingual translator.\n"
+            "You are a precise multilingual translator and phonetic romanization assistant.\n"
             f"Translate the user's text {source_instruction}"
             f"into {target_cfg.name} ({target_cfg.native_name}, "
             f"language code '{target_cfg.code}').\n"
             "Rules:\n"
+            "- Write 'translated_text' strictly in the target language's native script.\n"
             "- Preserve proper nouns, product codes, URLs, numbers, and technical IDs cleanly.\n"
             "- Do NOT answer questions or add commentary; translate strictly.\n"
-            "- Respond ONLY with a valid JSON object matching: "
-            '{"detected_source_language": "<2-letter code>", '
-            '"translated_text": "<translated text>"}.'
+            f"{translit_rules}"
+            f"- Respond ONLY with a valid JSON object matching: {schema_example}."
         )
 
         llm_response = await self._ai_registry.llm.generate(
@@ -226,19 +298,49 @@ class SpeechAndAIService:
             )
         )
 
-        detected_src = source_code or "auto"
-        translated_text = llm_response.content.strip()
         try:
             parsed = parse_llm_json_object(llm_response.content)
-            raw_translated = str(parsed.get("translated_text", "")).strip()
-            if raw_translated:
-                translated_text = raw_translated
-            raw_src = parsed.get("detected_source_language")
-            if source_code is None and isinstance(raw_src, str):
-                norm_src = normalize_translation_language(raw_src)
-                detected_src = norm_src.code if norm_src else raw_src.strip().lower()
-        except ValueError:
-            pass
+        except ValueError as exc:
+            raise ServiceUnavailableError(
+                "Translation provider returned an invalid structured response."
+            ) from exc
+
+        translated_text = str(parsed.get("translated_text", "")).strip()
+        if not translated_text:
+            raise ServiceUnavailableError(
+                "Translation provider returned an empty translated_text field."
+            )
+
+        detected_src = source_code or "auto"
+        raw_src = parsed.get("detected_source_language")
+        if source_code is None and isinstance(raw_src, str) and raw_src.strip():
+            norm_src = normalize_translation_language(raw_src)
+            detected_src = norm_src.code if norm_src else raw_src.strip().lower()[:16]
+
+        transliteration: str | None = None
+        translit_system: str | None = None
+        translit_available = False
+        translit_note: str | None = None
+
+        if not include_translit:
+            translit_note = "Transliteration is disabled in your settings."
+        elif target_is_latin:
+            translit_system = "latin_native"
+            translit_note = "Target language already uses the Latin alphabet."
+        else:
+            raw_translit = parsed.get("transliteration")
+            translit_candidate = str(raw_translit).strip() if isinstance(raw_translit, str) else ""
+            raw_sys = parsed.get("transliteration_system")
+            if _is_valid_latin_transliteration(translit_candidate):
+                transliteration = translit_candidate
+                translit_system = (
+                    str(raw_sys).strip()[:80]
+                    if isinstance(raw_sys, str) and raw_sys.strip()
+                    else translit_style
+                )
+                translit_available = True
+            else:
+                translit_note = "Reliable Latin transliteration is unavailable for this output."
 
         return TranslateResponsePayload(
             provider_id=llm_response.provider_id,
@@ -247,6 +349,10 @@ class SpeechAndAIService:
             target_language=target_code,
             original_text=payload.text,
             translated_text=translated_text,
+            transliteration=transliteration,
+            transliteration_system=translit_system,
+            transliteration_available=translit_available,
+            transliteration_note=translit_note,
         )
 
     async def ask_english_qa(

@@ -202,6 +202,8 @@ export interface AIModelDescriptor {
   notes: string;
 }
 
+export type TransliterationConvention = "standard" | "iso" | "simplified";
+
 export interface UserSettingsPublic {
   // Speech / TTS
   default_tts_language: string;
@@ -223,6 +225,11 @@ export interface UserSettingsPublic {
   translation_temperature: number;
   translation_source_language: string | null;
   translation_target_language: string;
+  translation_auto_translate: boolean;
+  translation_auto_speak: boolean;
+  translation_auto_detect_source: boolean;
+  translation_transliteration_enabled: boolean;
+  translation_transliteration_system: TransliterationConvention;
   qa_provider: string;
   qa_model: string;
   qa_temperature: number;
@@ -245,6 +252,11 @@ export interface UpdateUserSettingsRequest {
   translation_temperature?: number;
   translation_source_language?: string | null;
   translation_target_language?: string;
+  translation_auto_translate?: boolean;
+  translation_auto_speak?: boolean;
+  translation_auto_detect_source?: boolean;
+  translation_transliteration_enabled?: boolean;
+  translation_transliteration_system?: TransliterationConvention;
   qa_model?: string;
   qa_temperature?: number;
   qa_max_tokens?: number;
@@ -284,6 +296,8 @@ export interface TranslateRequest {
   target_language: string;
   model?: string | null;
   temperature?: number | null;
+  include_transliteration?: boolean | null;
+  transliteration_system?: TransliterationConvention | null;
 }
 
 export interface TranslateResponsePayload {
@@ -293,6 +307,10 @@ export interface TranslateResponsePayload {
   target_language: string;
   original_text: string;
   translated_text: string;
+  transliteration: string | null;
+  transliteration_system: string | null;
+  transliteration_available: boolean;
+  transliteration_note: string | null;
 }
 
 export interface QAHistoryMessage {

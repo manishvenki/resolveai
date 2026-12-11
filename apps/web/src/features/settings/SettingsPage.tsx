@@ -13,7 +13,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
-import type { ProviderHealth, TTSModelPublic } from "@resolveai/shared";
+import type { ProviderHealth, TTSModelPublic, TransliterationConvention } from "@resolveai/shared";
 import {
   Badge,
   Button,
@@ -62,6 +62,12 @@ export function SettingsPage() {
   const [translationTemperature, setTranslationTemperature] = useState(0.2);
   const [translationSourceLang, setTranslationSourceLang] = useState("auto");
   const [translationTargetLang, setTranslationTargetLang] = useState("hi");
+  const [translationAutoTranslate, setTranslationAutoTranslate] = useState(false);
+  const [translationAutoSpeak, setTranslationAutoSpeak] = useState(false);
+  const [translationAutoDetectSource, setTranslationAutoDetectSource] = useState(true);
+  const [translationTranslitEnabled, setTranslationTranslitEnabled] = useState(true);
+  const [translationTranslitSystem, setTranslationTranslitSystem] =
+    useState<TransliterationConvention>("standard");
   const [qaModel, setQaModel] = useState("");
   const [qaTemperature, setQaTemperature] = useState(0.3);
   const [qaMaxTokens, setQaMaxTokens] = useState(1024);
@@ -100,6 +106,11 @@ export function SettingsPage() {
     setTranslationTemperature(cfg.translation_temperature);
     setTranslationSourceLang(cfg.translation_source_language ?? "auto");
     setTranslationTargetLang(cfg.translation_target_language);
+    setTranslationAutoTranslate(cfg.translation_auto_translate);
+    setTranslationAutoSpeak(cfg.translation_auto_speak);
+    setTranslationAutoDetectSource(cfg.translation_auto_detect_source);
+    setTranslationTranslitEnabled(cfg.translation_transliteration_enabled);
+    setTranslationTranslitSystem(cfg.translation_transliteration_system);
     setQaModel(cfg.qa_model);
     setQaTemperature(cfg.qa_temperature);
     setQaMaxTokens(cfg.qa_max_tokens);
@@ -258,6 +269,11 @@ export function SettingsPage() {
       translation_temperature: translationTemperature,
       translation_source_language: translationSourceLang === "auto" ? null : translationSourceLang,
       translation_target_language: translationTargetLang,
+      translation_auto_translate: translationAutoTranslate,
+      translation_auto_speak: translationAutoSpeak,
+      translation_auto_detect_source: translationAutoDetectSource,
+      translation_transliteration_enabled: translationTranslitEnabled,
+      translation_transliteration_system: translationTranslitSystem,
       qa_model: qaModel,
       qa_temperature: qaTemperature,
       qa_max_tokens: qaMaxTokens,
@@ -681,48 +697,110 @@ export function SettingsPage() {
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
-                    <label
-                      htmlFor="cfg-tr-src"
-                      className="block text-xs font-medium text-[#C7CEDB]"
-                    >
-                      Default Translation Source
+                      <label
+                        htmlFor="cfg-tr-src"
+                        className="block text-xs font-medium text-[#C7CEDB]"
+                      >
+                        Fallback Translation Source
+                      </label>
+                      <select
+                        id="cfg-tr-src"
+                        disabled={translationAutoDetectSource}
+                        value={translationSourceLang}
+                        onChange={(e) => setTranslationSourceLang(e.target.value)}
+                        className="h-10 w-full rounded-lg border border-[#252A34] bg-[#0F1115] px-3 text-sm text-[#F5F7FA] disabled:opacity-45"
+                      >
+                        <option value="auto">Auto-detect</option>
+                        {translationLanguages.map((lang) => (
+                          <option key={lang.code} value={lang.code}>
+                            {lang.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="cfg-tr-tgt"
+                        className="block text-xs font-medium text-[#C7CEDB]"
+                      >
+                        Default Translation Target
+                      </label>
+                      <select
+                        id="cfg-tr-tgt"
+                        value={translationTargetLang}
+                        onChange={(e) => setTranslationTargetLang(e.target.value)}
+                        className="h-10 w-full rounded-lg border border-[#252A34] bg-[#0F1115] px-3 text-sm text-[#F5F7FA]"
+                      >
+                        {translationLanguages.map((lang) => (
+                          <option key={lang.code} value={lang.code}>
+                            {lang.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="flex items-center justify-between gap-2 rounded-lg border border-[#232730] bg-[#101319] px-3 py-2 text-xs text-[#D1D7E2]">
+                      <span>Auto Translate while typing</span>
+                      <input
+                        type="checkbox"
+                        checked={translationAutoTranslate}
+                        onChange={(e) => setTranslationAutoTranslate(e.target.checked)}
+                        className="h-4 w-4 accent-[#FF6B2C]"
+                      />
                     </label>
-                    <select
-                      id="cfg-tr-src"
-                      value={translationSourceLang}
-                      onChange={(e) => setTranslationSourceLang(e.target.value)}
-                      className="h-10 w-full rounded-lg border border-[#252A34] bg-[#0F1115] px-3 text-sm text-[#F5F7FA]"
-                    >
-                      <option value="auto">Auto-detect</option>
-                      {translationLanguages.map((lang) => (
-                        <option key={lang.code} value={lang.code}>
-                          {lang.name}
-                        </option>
-                      ))}
-                    </select>
+                    <label className="flex items-center justify-between gap-2 rounded-lg border border-[#232730] bg-[#101319] px-3 py-2 text-xs text-[#D1D7E2]">
+                      <span>Auto Speak translated audio</span>
+                      <input
+                        type="checkbox"
+                        checked={translationAutoSpeak}
+                        onChange={(e) => setTranslationAutoSpeak(e.target.checked)}
+                        className="h-4 w-4 accent-[#FF6B2C]"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between gap-2 rounded-lg border border-[#232730] bg-[#101319] px-3 py-2 text-xs text-[#D1D7E2]">
+                      <span>Auto-detect source language</span>
+                      <input
+                        type="checkbox"
+                        checked={translationAutoDetectSource}
+                        onChange={(e) => setTranslationAutoDetectSource(e.target.checked)}
+                        className="h-4 w-4 accent-[#FF6B2C]"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between gap-2 rounded-lg border border-[#232730] bg-[#101319] px-3 py-2 text-xs text-[#D1D7E2]">
+                      <span>Romanized Transliteration</span>
+                      <input
+                        type="checkbox"
+                        checked={translationTranslitEnabled}
+                        onChange={(e) => setTranslationTranslitEnabled(e.target.checked)}
+                        className="h-4 w-4 accent-[#FF6B2C]"
+                      />
+                    </label>
                   </div>
 
                   <div className="space-y-1.5">
                     <label
-                      htmlFor="cfg-tr-tgt"
+                      htmlFor="cfg-tr-translit-sys"
                       className="block text-xs font-medium text-[#C7CEDB]"
                     >
-                      Default Translation Target
+                      Transliteration Convention
                     </label>
                     <select
-                      id="cfg-tr-tgt"
-                      value={translationTargetLang}
-                      onChange={(e) => setTranslationTargetLang(e.target.value)}
-                      className="h-10 w-full rounded-lg border border-[#252A34] bg-[#0F1115] px-3 text-sm text-[#F5F7FA]"
+                      id="cfg-tr-translit-sys"
+                      disabled={!translationTranslitEnabled}
+                      value={translationTranslitSystem}
+                      onChange={(e) =>
+                        setTranslationTranslitSystem(e.target.value as TransliterationConvention)
+                      }
+                      className="h-10 w-full rounded-lg border border-[#252A34] bg-[#0F1115] px-3 text-sm text-[#F5F7FA] disabled:opacity-45"
                     >
-                      {translationLanguages.map((lang) => (
-                        <option key={lang.code} value={lang.code}>
-                          {lang.name}
-                        </option>
-                      ))}
+                      <option value="standard">Standard Phonetic (Readable Romanization)</option>
+                      <option value="iso">ISO / Academic Romanization</option>
+                      <option value="simplified">Simplified ASCII Pronunciation</option>
                     </select>
                   </div>
-                </div>
 
                 <div className="grid gap-4 sm:grid-cols-3">
                   <div className="space-y-1.5">

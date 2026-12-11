@@ -10,6 +10,7 @@ from app.core.config import Settings
 
 VoiceModelSource = Literal["built_in", "custom"]
 VoiceModelStatus = Literal["ready", "error"]
+TransliterationConvention = Literal["standard", "iso", "simplified"]
 
 
 @dataclass(frozen=True)
@@ -129,6 +130,11 @@ class UserSettingsRecord:
     qa_temperature: float
     qa_max_tokens: int
     updated_at: datetime
+    translation_auto_translate: bool = False
+    translation_auto_speak: bool = False
+    translation_auto_detect_source: bool = True
+    translation_transliteration_enabled: bool = True
+    translation_transliteration_system: TransliterationConvention = "standard"
 
 
 @dataclass
@@ -171,6 +177,11 @@ def build_default_settings(user_id: str, settings: Settings) -> UserSettingsReco
         translation_temperature=0.2,
         translation_source_language=None,
         translation_target_language="hi",
+        translation_auto_translate=False,
+        translation_auto_speak=False,
+        translation_auto_detect_source=True,
+        translation_transliteration_enabled=True,
+        translation_transliteration_system="standard",
         qa_model=settings.gemini_model,
         qa_temperature=0.3,
         qa_max_tokens=1024,

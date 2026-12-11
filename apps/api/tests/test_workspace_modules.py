@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from app.core.config import Settings
-from app.core.exceptions import ValidationAppError
+from app.core.exceptions import ServiceUnavailableError, ValidationAppError
 from app.core.security import UserRole
 from app.db.repositories.auth_repository import InMemoryAuthRepository
 from app.db.repositories.workspace_repository import InMemoryWorkspaceRepository
@@ -64,6 +64,7 @@ class FakeLLMProvider(LLMProvider):
 
     def __init__(self) -> None:
         self.requests: list[LLMRequest] = []
+        self.mode: str = "normal"
 
     async def check_readiness(self) -> ProviderHealth:
         return ProviderHealth(
@@ -76,16 +77,54 @@ class FakeLLMProvider(LLMProvider):
 
     async def generate(self, request: LLMRequest) -> LLMResponse:
         self.requests.append(request)
+        if self.mode == "timeout":
+            raise ServiceUnavailableError("Gemini provider timed out while translating.")
         if request.response_mime_type == "application/json":
+            if self.mode == "invalid_json":
+                return LLMResponse(
+                    provider_id=self.provider_id,
+                    model=request.model or "gemini-3.5-flash-lite",
+                    content="{not valid json",
+                    finish_reason="STOP",
+                )
+            if self.mode == "empty_translated":
+                return LLMResponse(
+                    provider_id=self.provider_id,
+                    model=request.model or "gemini-3.5-flash-lite",
+                    content=json.dumps(
+                        {"detected_source_language": "en", "translated_text": "   "}
+                    ),
+                    finish_reason="STOP",
+                )
+
+            disable_translit = "Set 'transliteration' to null" in request.messages[0].content
+            lang = request.language_code
+            user_text = request.messages[-1].content
+            if lang == "hi":
+                translated = "आप कैसे हैं?"
+                translit: str | None = None if disable_translit else "Aap kaise hain?"
+            elif lang == "ja":
+                translated = "お元気ですか？"
+                translit = None if disable_translit else "Ogenki desu ka?"
+            elif lang == "ta":
+                translated = "நீங்கள் எப்படி இருக்கிறீர்கள்?"
+                translit = None if disable_translit else "Neengal eppadi irukkireergal?"
+            else:
+                translated = f"[translated:{lang}] {user_text}"
+                translit = None if disable_translit else f"translit {user_text}"
+
+            if self.mode == "non_latin_translit" and not disable_translit:
+                translit = "आप कैसे हैं?"
+
             return LLMResponse(
                 provider_id=self.provider_id,
                 model=request.model or "gemini-3.5-flash-lite",
                 content=json.dumps(
                     {
                         "detected_source_language": "en",
-                        "translated_text": (
-                            f"[translated:{request.language_code}] {request.messages[-1].content}"
-                        ),
+                        "translated_text": translated,
+                        "transliteration": translit,
+                        "transliteration_system": None if translit is None else "standard",
                     }
                 ),
                 finish_reason="STOP",
@@ -296,6 +335,11 @@ async def test_settings_persistence_connects_all_modules(tmp_path: Path) -> None
             "translation_model": "gemini-2.5-flash",
             "translation_temperature": 0.1,
             "translation_target_language": "hi",
+            "translation_auto_translate": True,
+            "translation_auto_speak": True,
+            "translation_auto_detect_source": False,
+            "translation_transliteration_enabled": True,
+            "translation_transliteration_system": "iso",
             "qa_model": "gemini-2.5-pro",
             "qa_temperature": 0.65,
             "qa_max_tokens": 2048,
@@ -367,6 +411,9 @@ async def test_settings_persistence_connects_all_modules(tmp_path: Path) -> None
     )
     assert fr_res.status_code == 200
     assert fr_res.json()["data"]["target_language"] == "fr"
+    assert fr_res.json()["data"]["transliteration"] is None
+    assert fr_res.json()["data"]["transliteration_system"] == "latin_native"
+    assert fr_res.json()["data"]["transliteration_available"] is False
 
     bad_lang_res = client.post(
         "/api/v1/translate",
@@ -397,6 +444,94 @@ async def test_settings_persistence_connects_all_modules(tmp_path: Path) -> None
     assert reset_res.status_code == 200
     assert reset_res.json()["data"]["speaking_rate"] == 1.0
     assert reset_res.json()["data"]["stt_model"] == "whisper-large-v3-turbo"
+    assert reset_res.json()["data"]["translation_auto_translate"] is False
+    assert reset_res.json()["data"]["translation_auto_speak"] is False
+    assert reset_res.json()["data"]["translation_auto_detect_source"] is True
+    assert reset_res.json()["data"]["translation_transliteration_enabled"] is True
+    assert reset_res.json()["data"]["translation_transliteration_system"] == "standard"
+
+
+async def test_translation_transliteration_and_error_handling(tmp_path: Path) -> None:
+    client, h1, _, fake_llm, _, _, _ = await _make_test_env(tmp_path)
+
+    # Non-Latin targets produce validated native script + phonetic Latin transliteration
+    for target, expected_script, expected_roman in (
+        ("hi", "आप कैसे हैं?", "Aap kaise hain?"),
+        ("ja", "お元気ですか？", "Ogenki desu ka?"),
+        ("ta", "நீங்கள் எப்படி இருக்கிறீர்கள்?", "Neengal eppadi irukkireergal?"),
+    ):
+        res = client.post(
+            "/api/v1/translate",
+            headers=h1,
+            json={"text": "How are you?", "target_language": target},
+        )
+        assert res.status_code == 200
+        payload = res.json()["data"]
+        assert payload["translated_text"] == expected_script
+        assert payload["transliteration"] == expected_roman
+        assert payload["transliteration_available"] is True
+        assert payload["transliteration_system"] == "standard"
+
+    # Explicit opt-out skips transliteration and returns clear status note
+    disabled_res = client.post(
+        "/api/v1/translate",
+        headers=h1,
+        json={
+            "text": "How are you?",
+            "target_language": "hi",
+            "include_transliteration": False,
+        },
+    )
+    assert disabled_res.status_code == 200
+    disabled_data = disabled_res.json()["data"]
+    assert disabled_data["translated_text"] == "आप कैसे हैं?"
+    assert disabled_data["transliteration"] is None
+    assert disabled_data["transliteration_available"] is False
+
+    # Reject raw non-Latin script leaked in transliteration rather than returning bogus romanization
+    fake_llm.mode = "non_latin_translit"
+    leaked_res = client.post(
+        "/api/v1/translate",
+        headers=h1,
+        json={"text": "How are you?", "target_language": "hi"},
+    )
+    assert leaked_res.status_code == 200
+    leaked_data = leaked_res.json()["data"]
+    assert leaked_data["translated_text"] == "आप कैसे हैं?"
+    assert leaked_data["transliteration"] is None
+    assert leaked_data["transliteration_available"] is False
+    assert "unavailable" in (leaked_data["transliteration_note"] or "").lower()
+
+    # Invalid JSON / empty translated_text / timeout fail cleanly
+    fake_llm.mode = "invalid_json"
+    assert (
+        client.post(
+            "/api/v1/translate",
+            headers=h1,
+            json={"text": "How are you?", "target_language": "hi"},
+        ).status_code
+        == 503
+    )
+
+    fake_llm.mode = "empty_translated"
+    assert (
+        client.post(
+            "/api/v1/translate",
+            headers=h1,
+            json={"text": "How are you?", "target_language": "hi"},
+        ).status_code
+        == 503
+    )
+
+    fake_llm.mode = "timeout"
+    assert (
+        client.post(
+            "/api/v1/translate",
+            headers=h1,
+            json={"text": "How are you?", "target_language": "hi"},
+        ).status_code
+        == 503
+    )
 
 
 async def test_custom_piper_model_upload_validation_activation_synthesis_and_delete(

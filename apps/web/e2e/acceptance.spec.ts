@@ -264,6 +264,43 @@ asyncio.run(teardown())
     } finally {
       await context.close();
     }
+
+    // Simulated browser microphone voice input inside /translate -> Groq Whisper -> Hindi Translation + Romanization
+    const trMicBrowser = await chromium.launch({
+      channel: process.env.PW_CHANNEL || "chrome",
+      headless: true,
+      args: [
+        "--use-fake-ui-for-media-stream",
+        "--use-fake-device-for-media-stream",
+        `--use-file-for-fake-audio-capture=${TMP_WAV_PATH}`,
+      ],
+    });
+    try {
+      const micCtx = await trMicBrowser.newContext({
+        baseURL: "http://localhost:5173",
+        storageState: AUTH_STATE_PATH,
+      });
+      const micPage = await micCtx.newPage();
+      await micPage.goto("/translate");
+      await micPage.locator("#tr-target-lang").selectOption("hi");
+      await micPage.getByRole("button", { name: "Start voice input" }).click();
+      await expect(micPage.getByText(/Listening via microphone/i)).toBeVisible();
+      await micPage.waitForTimeout(2200);
+      await micPage.getByRole("button", { name: "Stop voice input" }).click();
+
+      const inputField = micPage.getByLabel("Source Text");
+      await expect(async () => {
+        expect((await inputField.inputValue()).trim().length).toBeGreaterThan(3);
+      }).toPass({ timeout: 15000 });
+
+      await micPage.getByRole("button", { name: /^Translat/i }).click();
+      await expect(micPage.getByLabel("Translated text output")).toHaveValue(/[\u0900-\u097F]/);
+      await expect(micPage.getByLabel("Romanized transliteration output")).toBeVisible();
+      await micCtx.storageState({ path: AUTH_STATE_PATH });
+      await micCtx.close();
+    } finally {
+      await trMicBrowser.close();
+    }
   });
 
   test("3. Speech-to-Text: file upload preview, invalid upload, simulated mic capture & Groq transcript", async ({
@@ -348,30 +385,106 @@ asyncio.run(teardown())
     });
     const page = await context.newPage();
     try {
-      // Language Translation
+      // Language Translation (Prompt 4 full lifecycle)
       await page.goto("/translate");
       await expect(page.getByLabel("Source Text")).toBeVisible();
-      await page.getByRole("button", { name: /^Translate$/i }).click();
-      await expect(page.getByText(/Please enter text to translate/i)).toBeVisible();
+      await page.getByRole("button", { name: /^Translat/i }).click();
+      await expect(
+        page.getByText(/Please enter text or speak into the microphone to translate/i),
+      ).toBeVisible();
 
-      // Auto-detect -> French (beyond Piper's 6 TTS voices)
+      // Auto-detect -> French (beyond Piper's 6 TTS voices + Latin native notice)
       await page.locator("#tr-target-lang").selectOption("fr");
       await page.getByLabel("Source Text").fill("Good morning, how are you today?");
-      await page.getByRole("button", { name: /^Translate$/i }).click();
+      await page.getByRole("button", { name: /^Translat/i }).click();
       const trOutput = page.getByLabel("Translated text output");
       await expect(trOutput).toBeVisible();
       expect((await trOutput.inputValue()).trim().length).toBeGreaterThan(5);
-      await expect(page.getByRole("button", { name: /Speak Translation/i })).toBeDisabled();
+      await expect(page.getByText(/already uses the Latin alphabet/i)).toBeVisible();
+      await expect(page.getByRole("button", { name: "Speak translation" })).toBeDisabled();
 
-      // English -> Hindi with Swap & TTS playback
+      // English -> Hindi with Native Script, Romanized Transliteration, Speaker Audio & Swap
       await page.locator("#tr-source-lang").selectOption("en");
       await page.locator("#tr-target-lang").selectOption("hi");
-      await page.getByLabel("Source Text").fill("Welcome to ResolveAI.");
-      await page.getByRole("button", { name: /^Translate$/i }).click();
-      await expect(trOutput).toBeVisible();
-      await expect(page.getByRole("button", { name: /Speak Translation/i })).toBeEnabled();
-      await page.getByRole("button", { name: /Speak Translation/i }).click();
+      await page.getByLabel("Source Text").fill("How are you today?");
+      await page.getByRole("button", { name: /^Translat/i }).click();
+      await expect(trOutput).toHaveValue(/[\u0900-\u097F]/);
+      const firstHindi = await trOutput.inputValue();
+
+      const translitEl = page.getByLabel("Romanized transliteration output");
+      await expect(translitEl).toBeVisible();
+      const translitText = (await translitEl.innerText()).trim();
+      expect(translitText.length).toBeGreaterThan(3);
+      expect(translitText).toMatch(/[A-Za-z]/);
+      expect(translitText).not.toMatch(/[\u0900-\u097F]/);
+
+      await expect(page.getByRole("button", { name: "Speak translation" })).toBeEnabled();
+      await page.getByRole("button", { name: "Speak translation" }).click();
       await expect(page.locator("audio").first()).toHaveAttribute("src", /^blob:/);
+
+      // Auto Translate toggle: debounces typing (~700ms) & persists across reload
+      const autoTranslateBox = page.locator("#tr-auto-translate");
+      const autoPutPromise = page.waitForResponse(
+        (res) => res.url().includes("/settings") && res.request().method() === "PUT",
+      );
+      await autoTranslateBox.check();
+      await autoPutPromise;
+
+      const autoTrRespPromise = page.waitForResponse(
+        (res) => res.url().includes("/translate") && res.request().method() === "POST",
+      );
+      await page.getByLabel("Source Text").fill("Good morning my friend");
+      const autoTrResp = await autoTrRespPromise;
+      expect(autoTrResp.status()).toBe(200);
+      await expect(trOutput).toHaveValue(/[\u0900-\u097F]/);
+      await expect(trOutput).not.toHaveValue(firstHindi);
+
+      // Turning Auto Translate OFF stops automatic requests while typing
+      const autoOffPromise = page.waitForResponse(
+        (res) => res.url().includes("/settings") && res.request().method() === "PUT",
+      );
+      await autoTranslateBox.uncheck();
+      await autoOffPromise;
+
+      let unexpectedTranslateCalls = 0;
+      const trackTranslate = (req: { url: () => string; method: () => string }) => {
+        if (req.url().includes("/translate") && req.method() === "POST") {
+          unexpectedTranslateCalls += 1;
+        }
+      };
+      page.on("request", trackTranslate);
+      await page.getByLabel("Source Text").fill("Thank you very much");
+      await page.waitForTimeout(1000);
+      expect(unexpectedTranslateCalls).toBe(0);
+      page.off("request", trackTranslate);
+
+      // Auto Speak toggle + persistence after reload
+      const speakOnPromise = page.waitForResponse(
+        (res) => res.url().includes("/settings") && res.request().method() === "PUT",
+      );
+      await page.locator("#tr-auto-speak").check();
+      await speakOnPromise;
+
+      const ttsAutoPromise = page.waitForResponse(
+        (res) => res.url().includes("/tts/synthesize") && res.request().method() === "POST",
+      );
+      await page.getByRole("button", { name: /^Translat/i }).click();
+      const ttsAutoResp = await ttsAutoPromise;
+      expect(ttsAutoResp.status()).toBe(200);
+      await expect(page.locator("audio").first()).toHaveAttribute("src", /^blob:/);
+
+      await page.reload();
+      await expect(page.locator("#tr-auto-speak")).toBeChecked();
+
+      // Restore Auto Speak off & test Swap
+      const speakOffPromise = page.waitForResponse(
+        (res) => res.url().includes("/settings") && res.request().method() === "PUT",
+      );
+      await page.locator("#tr-auto-speak").uncheck();
+      await speakOffPromise;
+
+      await page.locator("#tr-source-lang").selectOption("en");
+      await page.locator("#tr-target-lang").selectOption("hi");
       await page.getByRole("button", { name: /Swap languages/i }).click();
       await expect(page.locator("#tr-target-lang")).toHaveValue("en");
 
@@ -401,6 +514,43 @@ asyncio.run(teardown())
     } finally {
       await context.close();
     }
+
+    // Simulated browser microphone voice input inside /translate -> Groq Whisper -> Hindi Translation + Romanization
+    const trMicBrowser = await chromium.launch({
+      channel: process.env.PW_CHANNEL || "chrome",
+      headless: true,
+      args: [
+        "--use-fake-ui-for-media-stream",
+        "--use-fake-device-for-media-stream",
+        `--use-file-for-fake-audio-capture=${TMP_WAV_PATH}`,
+      ],
+    });
+    try {
+      const micCtx = await trMicBrowser.newContext({
+        baseURL: "http://localhost:5173",
+        storageState: AUTH_STATE_PATH,
+      });
+      const micPage = await micCtx.newPage();
+      await micPage.goto("/translate");
+      await micPage.locator("#tr-target-lang").selectOption("hi");
+      await micPage.getByRole("button", { name: "Start voice input" }).click();
+      await expect(micPage.getByText(/Listening via microphone/i)).toBeVisible();
+      await micPage.waitForTimeout(2200);
+      await micPage.getByRole("button", { name: "Stop voice input" }).click();
+
+      const inputField = micPage.getByLabel("Source Text");
+      await expect(async () => {
+        expect((await inputField.inputValue()).trim().length).toBeGreaterThan(3);
+      }).toPass({ timeout: 15000 });
+
+      await micPage.getByRole("button", { name: /^Translat/i }).click();
+      await expect(micPage.getByLabel("Translated text output")).toHaveValue(/[\u0900-\u097F]/);
+      await expect(micPage.getByLabel("Romanized transliteration output")).toBeVisible();
+      await micCtx.storageState({ path: AUTH_STATE_PATH });
+      await micCtx.close();
+    } finally {
+      await trMicBrowser.close();
+    }
   });
 
   test("5. Settings persistence across reload & Custom Piper ONNX upload, validation, activation, synthesis & removal", async ({
@@ -422,12 +572,16 @@ asyncio.run(teardown())
       await page.locator("#cfg-rate").fill("1.25");
       await page.locator("#cfg-stt-model").selectOption("whisper-large-v3");
       await page.locator("#cfg-tr-tgt").selectOption("fr");
+      await page.locator("#cfg-tr-translit-sys").selectOption("iso");
+      await page.getByLabel("Auto Translate while typing").check();
       await page.getByRole("button", { name: /Save Settings/i }).click();
       await expect(page.getByText(/Settings saved and synchronized/i)).toBeVisible();
 
       await page.reload();
       await expect(page.locator("#cfg-stt-model")).toHaveValue("whisper-large-v3");
       await expect(page.locator("#cfg-tr-tgt")).toHaveValue("fr");
+      await expect(page.locator("#cfg-tr-translit-sys")).toHaveValue("iso");
+      await expect(page.getByLabel("Auto Translate while typing")).toBeChecked();
 
       // Reject invalid custom ONNX / JSON cleanly without registering
       await page.getByLabel(/Model Identifier/i).fill("e2e_invalid_voice");

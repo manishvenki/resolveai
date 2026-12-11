@@ -151,27 +151,48 @@ class GeminiLLMProvider(LLMProvider):
         }
         payload = self._build_payload(request)
 
-        try:
-            if self._http_client is not None:
-                resp = await self._http_client.post(
-                    url,
-                    headers=headers,
-                    json=payload,
-                    timeout=self._settings.ai_request_timeout_seconds,
+        resp: httpx.Response | None = None
+        for attempt in range(3):
+            try:
+                if self._http_client is not None:
+                    resp = await self._http_client.post(
+                        url,
+                        headers=headers,
+                        json=payload,
+                        timeout=self._settings.ai_request_timeout_seconds,
+                    )
+                else:
+                    async with httpx.AsyncClient(
+                        timeout=self._settings.ai_request_timeout_seconds
+                    ) as client:
+                        resp = await client.post(url, headers=headers, json=payload)
+            except httpx.TimeoutException as exc:
+                if attempt < 2:
+                    await asyncio.sleep(0.75 * (attempt + 1))
+                    continue
+                raise ServiceUnavailableError("Gemini request timed out.") from exc
+            except httpx.HTTPError as exc:
+                logger.warning(
+                    "Gemini HTTP transport error",
+                    extra={"extra_fields": {"error": type(exc).__name__}},
                 )
-            else:
-                async with httpx.AsyncClient(
-                    timeout=self._settings.ai_request_timeout_seconds
-                ) as client:
-                    resp = await client.post(url, headers=headers, json=payload)
-        except httpx.TimeoutException as exc:
-            raise ServiceUnavailableError("Gemini request timed out.") from exc
-        except httpx.HTTPError as exc:
-            logger.warning(
-                "Gemini HTTP transport error", extra={"extra_fields": {"error": type(exc).__name__}}
-            )
-            raise ServiceUnavailableError("Unable to reach Gemini inference service.") from exc
+                raise ServiceUnavailableError("Unable to reach Gemini inference service.") from exc
 
+            if resp.status_code in {429, 502, 503, 504} and attempt < 2:
+                logger.info(
+                    "Transient Gemini error; retrying",
+                    extra={
+                        "extra_fields": {
+                            "status_code": resp.status_code,
+                            "attempt": attempt + 1,
+                        }
+                    },
+                )
+                await asyncio.sleep(0.75 * (attempt + 1))
+                continue
+            break
+
+        assert resp is not None
         if resp.status_code >= 400:
             logger.warning(
                 "Gemini API returned error status",
