@@ -250,10 +250,18 @@ export interface UpdateUserSettingsRequest {
   qa_max_tokens?: number;
 }
 
+export interface TranslationLanguageDescriptor {
+  code: string;
+  name: string;
+  native_name: string;
+  tts_supported: boolean;
+}
+
 export interface SettingsWorkspacePayload {
   settings: UserSettingsPublic;
   capabilities: SpeechEngineCapabilities;
   languages: LanguageCapabilityPublic[];
+  translation_languages: TranslationLanguageDescriptor[];
   tts_models: TTSModelPublic[];
   stt_models: AIModelDescriptor[];
   llm_models: AIModelDescriptor[];

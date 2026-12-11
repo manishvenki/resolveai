@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import { Check, Copy, Download, Mic, Square, Upload } from "lucide-react";
+import { Check, Copy, Download, Mic, RotateCcw, Square, Upload } from "lucide-react";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Link } from "react-router-dom";
 import type { TranscriptionPayload } from "@resolveai/shared";
@@ -31,6 +31,8 @@ export function SpeechToTextPage() {
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
+  const [previewAudioUrl, setPreviewAudioUrl] = useState<string | null>(null);
+  const [fileInputKey, setFileInputKey] = useState(0);
   const [result, setResult] = useState<TranscriptionPayload | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -60,6 +62,12 @@ export function SpeechToTextPage() {
       streamRef.current?.getTracks().forEach((track) => track.stop());
     };
   }, []);
+
+  useEffect(() => {
+    return () => {
+      if (previewAudioUrl) URL.revokeObjectURL(previewAudioUrl);
+    };
+  }, [previewAudioUrl]);
 
   const transcribeMutation = useMutation({
     mutationFn: transcribeAudio,
@@ -112,6 +120,10 @@ export function SpeechToTextPage() {
           return;
         }
         const ext = mimeType.includes("wav") ? "wav" : mimeType.includes("ogg") ? "ogg" : "webm";
+        setPreviewAudioUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return URL.createObjectURL(blob);
+        });
         transcribeMutation.mutate({
           audio: blob,
           filename: `mic-capture.${ext}`,
@@ -145,10 +157,35 @@ export function SpeechToTextPage() {
     const file = e.target.files?.[0] ?? null;
     setUploadedFile(file);
     setErrorMsg(null);
+    setPreviewAudioUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return file ? URL.createObjectURL(file) : null;
+    });
+  };
+
+  const handleClearAndRetry = () => {
+    setUploadedFile(null);
+    setResult(null);
+    setErrorMsg(null);
+    setCopied(false);
+    setRecordingSeconds(0);
+    setFileInputKey((k) => k + 1);
+    setPreviewAudioUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
   };
 
   const handleTranscribeFile = () => {
-    if (!uploadedFile || transcribeMutation.isPending) return;
+    if (transcribeMutation.isPending) return;
+    if (!uploadedFile) {
+      setErrorMsg("Select an audio file or record microphone audio first.");
+      return;
+    }
+    if (uploadedFile.size === 0) {
+      setErrorMsg("Selected audio file is empty.");
+      return;
+    }
     setErrorMsg(null);
     transcribeMutation.mutate({
       audio: uploadedFile,
@@ -307,7 +344,7 @@ export function SpeechToTextPage() {
               </div>
             </div>
 
-            <div className="space-y-3 rounded-xl border border-[#252A34] bg-[#0F1218] p-4">
+            <div key={fileInputKey} className="space-y-3 rounded-xl border border-[#252A34] bg-[#0F1218] p-4">
               <label
                 htmlFor="stt-file-input"
                 className="block text-xs font-medium text-[#D1D7E2]"
@@ -338,6 +375,29 @@ export function SpeechToTextPage() {
                 </div>
               )}
             </div>
+
+            {previewAudioUrl && (
+              <div className="space-y-2 rounded-xl border border-[#252A34] bg-[#0F1218] p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-[#D1D7E2]">Audio Preview</span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
+                    onClick={handleClearAndRetry}
+                  >
+                    Clear &amp; Retry
+                  </Button>
+                </div>
+                <audio
+                  controls
+                  aria-label="Captured audio preview"
+                  src={previewAudioUrl}
+                  className="w-full"
+                />
+              </div>
+            )}
           </CardContent>
         </Card>
 
@@ -366,6 +426,15 @@ export function SpeechToTextPage() {
                     onClick={handleDownloadTxt}
                   >
                     Download TXT
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
+                    onClick={handleClearAndRetry}
+                  >
+                    Clear
                   </Button>
                 </div>
               )}

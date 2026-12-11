@@ -65,3 +65,8 @@ desktop.ini
 # Logs
 logs/
 *.log
+
+# Playwright / Browser E2E artifacts
+playwright-report/
+test-results/
+.playwright-mcp/

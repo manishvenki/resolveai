@@ -32,11 +32,11 @@ export function AuthLayout({
                   {publicEnv.appName}
                 </span>
                 <Badge variant="accent" className="text-[10px]">
-                  Enterprise
+                  Voice &amp; AI
                 </Badge>
               </div>
               <p className="text-[11px] text-[#7D8594]">
-                Intelligent Voice Support &amp; Issue Resolution
+                Multilingual Speech, Translation &amp; English Q&amp;A
               </p>
             </div>
           </div>

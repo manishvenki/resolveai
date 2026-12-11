@@ -12,6 +12,7 @@ from app.api.dependencies import (
     WorkspaceSettingsServiceDep,
     require_permissions,
 )
+from app.core.exceptions import ValidationAppError
 from app.core.responses import ApiResponse, ok
 from app.core.security import Permission
 from app.models.user import UserRecord
@@ -19,6 +20,23 @@ from app.schemas.auth import ActionMessagePayload
 from app.schemas.workspace import TTSModelPublic
 
 router = APIRouter(prefix="/models/tts", tags=["Voice Models"])
+
+
+async def _read_limited_upload(upload: UploadFile, max_bytes: int, label: str) -> bytes:
+    """Read upload incrementally so oversized files abort before exhausting RAM."""
+    chunks: list[bytes] = []
+    total = 0
+    chunk_size = 1024 * 1024
+    while True:
+        chunk = await upload.read(chunk_size)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            max_mb = max(1, max_bytes // (1024 * 1024))
+            raise ValidationAppError(f"Uploaded {label} exceeds maximum size of {max_mb} MB.")
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 @router.get(
@@ -59,8 +77,16 @@ async def upload_custom_tts_model(
     config_file: Annotated[UploadFile, File(...)],
     description: Annotated[str | None, Form()] = None,
 ) -> ApiResponse[TTSModelPublic]:
-    onnx_bytes = await onnx_file.read()
-    config_bytes = await config_file.read()
+    onnx_bytes = await _read_limited_upload(
+        onnx_file,
+        settings.custom_model_max_size_mb * 1024 * 1024,
+        ".onnx model file",
+    )
+    config_bytes = await _read_limited_upload(
+        config_file,
+        2 * 1024 * 1024,
+        ".onnx.json configuration file",
+    )
     created = await custom_models.upload_custom_model(
         user_id=user.id,
         model_identifier=model_identifier,

@@ -12,7 +12,7 @@ ResolveAI organizes its interface around five focused workspace modules:
 
 1. **Text-to-Speech** (`/tts`): Synthesize WAV speech locally using the six built-in Piper ONNX voice models or user-installed custom Piper `.onnx` models, with configurable speaking rate (`0.5x–2.0x`), volume, sentence pause, normalization, HTML5 audio playback, and WAV download.
 2. **Speech-to-Text** (`/stt`): Record live microphone audio or upload `.wav`, `.mp3`, `.webm`, `.ogg`, `.m4a`, or `.flac` clips for turn-based transcription through the external Groq Whisper API with optional language detection, transcript copying, and `.txt` download.
-3. **Language Translation** (`/translate`): Translate text across supported languages with automatic source-language detection via the external Google Gemini API, model/temperature synchronization from Settings, clipboard copy, and one-click spoken playback via Piper TTS.
+3. **Language Translation** (`/translate`): Translate text across 23 supported world and Indian languages with automatic source-language detection via the external Google Gemini API, model/temperature synchronization from Settings, clipboard copy, and spoken playback when a Piper TTS voice is available for the target language (`en`, `hi`, `ta`, `kn`, `ml`, `te`).
 4. **English Questions & Answers** (`/qa`): Multi-turn English Q&A workspace backed by configurable Google Gemini models and generation bounds (`temperature`, `max_tokens`), maintaining conversation follow-up context with copy and spoken playback per answer.
 5. **Settings** (`/settings`): Persistent per-user preferences stored in MongoDB (`user_settings` and `custom_voice_models`) with four sections: Speech Configuration (including honest disclosure of Piper ONNX engine limits), TTS Model Management & Custom Piper ONNX Upload, STT Model Configuration, and AI Model Configuration.
 
@@ -226,6 +226,9 @@ npm --workspace=@resolveai/web run lint
 npm --workspace=@resolveai/web run test -- --run
 npm --workspace=@resolveai/web run build
 npm audit --audit-level=high
+
+# Browser acceptance tests (requires running backend on :8000 and frontend on :5173):
+npm --workspace=@resolveai/web run test:e2e
 ```
 
 ---

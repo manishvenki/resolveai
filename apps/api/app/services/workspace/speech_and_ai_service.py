@@ -22,7 +22,12 @@ from app.services.ai.base import (
 )
 from app.services.ai.providers import parse_llm_json_object
 from app.services.ai.registry import AIProviderRegistry
-from app.services.voice.languages import LANGUAGE_CATALOG, normalize_language_code
+from app.services.voice.languages import (
+    LANGUAGE_CATALOG,
+    TRANSLATION_LANGUAGES,
+    normalize_language_code,
+    normalize_translation_language,
+)
 from app.services.voice.service import VoiceService
 from app.services.workspace.custom_models_service import CustomVoiceModelService
 from app.services.workspace.settings_service import WorkspaceSettingsService
@@ -158,21 +163,22 @@ class SpeechAndAIService:
     ) -> TranslateResponsePayload:
         user_cfg = await self._settings_service.get_or_create_record(user_id)
 
-        target_code = normalize_language_code(payload.target_language)
-        if target_code is None:
+        target_cfg = normalize_translation_language(payload.target_language)
+        if target_cfg is None:
             raise ValidationAppError(
                 f"Unsupported target language '{payload.target_language}'. "
-                f"Supported: {', '.join(LANGUAGE_CATALOG)}."
+                f"Supported: {', '.join(TRANSLATION_LANGUAGES)}."
             )
-        target_cfg = LANGUAGE_CATALOG[target_code]
+        target_code = target_cfg.code
 
-        source_code: str | None = None
+        source_cfg = None
         if payload.source_language and payload.source_language.strip().lower() not in {"", "auto"}:
-            source_code = normalize_language_code(payload.source_language)
-            if source_code is None:
+            source_cfg = normalize_translation_language(payload.source_language)
+            if source_cfg is None:
                 raise ValidationAppError(
                     f"Unsupported source language '{payload.source_language}'."
                 )
+        source_code = source_cfg.code if source_cfg is not None else None
 
         selected_model = (payload.model or "").strip() or user_cfg.translation_model
         allowed_llm_ids = {m.id for m in list_allowed_gemini_models(self._settings)}
@@ -189,8 +195,8 @@ class SpeechAndAIService:
         )
 
         source_instruction = (
-            f"from {LANGUAGE_CATALOG[source_code].name} ({source_code}) "
-            if source_code is not None
+            f"from {source_cfg.name} ({source_cfg.code}) "
+            if source_cfg is not None
             else "automatically detecting the source language "
         )
         system_prompt = (
@@ -229,8 +235,8 @@ class SpeechAndAIService:
                 translated_text = raw_translated
             raw_src = parsed.get("detected_source_language")
             if source_code is None and isinstance(raw_src, str):
-                norm_src = normalize_language_code(raw_src)
-                detected_src = norm_src or raw_src.strip().lower()
+                norm_src = normalize_translation_language(raw_src)
+                detected_src = norm_src.code if norm_src else raw_src.strip().lower()
         except ValueError:
             pass
 

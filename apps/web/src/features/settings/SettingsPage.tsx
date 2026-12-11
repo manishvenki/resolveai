@@ -307,8 +307,23 @@ export function SettingsPage() {
     );
   }
 
-  const { capabilities, languages, tts_models, stt_models, llm_models, provider_readiness } =
-    workspaceQuery.data;
+  const {
+    capabilities,
+    languages,
+    translation_languages,
+    tts_models,
+    stt_models,
+    llm_models,
+    provider_readiness,
+  } = workspaceQuery.data;
+  const translationLanguages =
+    translation_languages ??
+    languages.map((l) => ({
+      code: l.code,
+      name: l.name,
+      native_name: l.native_name,
+      tts_supported: l.tts_supported,
+    }));
   const displayedProviders = liveProviders ?? provider_readiness;
 
   return (
@@ -679,7 +694,7 @@ export function SettingsPage() {
                       className="h-10 w-full rounded-lg border border-[#252A34] bg-[#0F1115] px-3 text-sm text-[#F5F7FA]"
                     >
                       <option value="auto">Auto-detect</option>
-                      {languages.map((lang) => (
+                      {translationLanguages.map((lang) => (
                         <option key={lang.code} value={lang.code}>
                           {lang.name}
                         </option>
@@ -700,7 +715,7 @@ export function SettingsPage() {
                       onChange={(e) => setTranslationTargetLang(e.target.value)}
                       className="h-10 w-full rounded-lg border border-[#252A34] bg-[#0F1115] px-3 text-sm text-[#F5F7FA]"
                     >
-                      {languages.map((lang) => (
+                      {translationLanguages.map((lang) => (
                         <option key={lang.code} value={lang.code}>
                           {lang.name}
                         </option>
@@ -828,6 +843,7 @@ export function SettingsPage() {
             {tts_models.map((model) => (
               <div
                 key={model.id}
+                data-testid={`tts-model-row-${model.model_identifier}`}
                 className="flex flex-col gap-3 rounded-xl border border-[#232730] bg-[#101319] p-4 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="min-w-0 space-y-1">

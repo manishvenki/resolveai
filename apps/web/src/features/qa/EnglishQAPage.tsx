@@ -97,7 +97,11 @@ export function EnglishQAPage() {
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (!question.trim() || askMutation.isPending) return;
+    if (askMutation.isPending) return;
+    if (!question.trim()) {
+      setErrorMsg("Please enter an English question before submitting.");
+      return;
+    }
     setErrorMsg(null);
     askMutation.mutate({
       question: question.trim(),
@@ -303,7 +307,6 @@ export function EnglishQAPage() {
               <Button
                 type="submit"
                 isLoading={askMutation.isPending}
-                disabled={!question.trim()}
                 leftIcon={<Send className="h-4 w-4" />}
               >
                 {turns.length > 0 ? "Send Follow-Up" : "Ask Question"}

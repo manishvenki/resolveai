@@ -103,6 +103,11 @@ const WORKSPACE_FIXTURE: SettingsWorkspacePayload = {
       notes: null,
     },
   ],
+  translation_languages: [
+    { code: "en", name: "English", native_name: "English", tts_supported: true },
+    { code: "hi", name: "Hindi", native_name: "हिन्दी", tts_supported: true },
+    { code: "fr", name: "French", native_name: "Français", tts_supported: false },
+  ],
   tts_models: [
     {
       id: "builtin:en_US-lessac-medium",

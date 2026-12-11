@@ -78,13 +78,21 @@ export async function loginWithGoogleToken(
   return res.data!;
 }
 
+let activeRefreshPromise: Promise<AuthTokensPayload> | null = null;
+
 export async function refreshAuthSession(): Promise<AuthTokensPayload> {
-  const res = await apiRequest<AuthTokensPayload>("/auth/refresh", {
-    method: "POST",
-    skipAuthRefresh: true,
-    includeCsrf: true,
-  });
-  return res.data!;
+  if (!activeRefreshPromise) {
+    activeRefreshPromise = apiRequest<AuthTokensPayload>("/auth/refresh", {
+      method: "POST",
+      skipAuthRefresh: true,
+      includeCsrf: true,
+    })
+      .then((res) => res.data!)
+      .finally(() => {
+        activeRefreshPromise = null;
+      });
+  }
+  return activeRefreshPromise;
 }
 
 export async function logoutSession(): Promise<ActionMessagePayload> {

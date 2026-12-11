@@ -94,7 +94,7 @@ export function RegisterPage() {
   return (
     <AuthLayout
       title="Create your ResolveAI account"
-      subtitle="Accounts start with standard Support Agent permissions after email verification."
+      subtitle="Verify your email address after registering to activate your workspace."
       footer={
         <span>
           Already have an account?{" "}

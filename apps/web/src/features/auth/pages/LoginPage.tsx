@@ -105,7 +105,7 @@ export function LoginPage() {
   return (
     <AuthLayout
       title="Sign in to ResolveAI"
-      subtitle="Access your support operations workspace securely."
+      subtitle="Access your speech, translation, and Q&A workspace."
       footer={
         <span>
           New to ResolveAI?{" "}
@@ -148,7 +148,7 @@ export function LoginPage() {
           label="Email address"
           type="email"
           autoComplete="email"
-          placeholder="agent@company.com"
+          placeholder="you@example.com"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           error={fieldErrors.email}

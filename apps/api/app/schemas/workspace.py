@@ -131,12 +131,22 @@ class UpdateUserSettingsRequest(BaseModel):
     qa_max_tokens: int | None = Field(default=None, ge=128, le=4096)
 
 
+class TranslationLanguageDescriptor(BaseModel):
+    """Language descriptor exposed for Gemini translation selectors."""
+
+    code: str
+    name: str
+    native_name: str
+    tts_supported: bool = False
+
+
 class SettingsWorkspacePayload(BaseModel):
     """Complete hydrated payload returned to the Settings UI."""
 
     settings: UserSettingsPublic
     capabilities: SpeechEngineCapabilities
     languages: list[LanguageCapabilityPublic]
+    translation_languages: list[TranslationLanguageDescriptor]
     tts_models: list[TTSModelPublic]
     stt_models: list[AIModelDescriptor]
     llm_models: list[AIModelDescriptor]

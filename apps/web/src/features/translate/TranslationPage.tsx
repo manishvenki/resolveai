@@ -38,8 +38,20 @@ export function TranslationPage() {
   const initializedRef = useRef(false);
 
   const languages = workspaceQuery.data?.languages ?? [];
+  const translationLanguages =
+    workspaceQuery.data?.translation_languages ??
+    languages.map((lang) => ({
+      code: lang.code,
+      name: lang.name,
+      native_name: lang.native_name,
+      tts_supported: lang.tts_supported,
+    }));
   const llmModels = workspaceQuery.data?.llm_models ?? [];
   const savedSettings = workspaceQuery.data?.settings;
+  const translatedTargetSupportsTts = translation
+    ? (translationLanguages.find((l) => l.code === translation.target_language)?.tts_supported ??
+      false)
+    : false;
 
   useEffect(() => {
     if (!workspaceQuery.data || initializedRef.current) return;
@@ -100,7 +112,11 @@ export function TranslationPage() {
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (!sourceText.trim() || translateMutation.isPending) return;
+    if (translateMutation.isPending) return;
+    if (!sourceText.trim()) {
+      setErrorMsg("Please enter text to translate.");
+      return;
+    }
     setErrorMsg(null);
     translateMutation.mutate({
       text: sourceText.trim(),
@@ -202,7 +218,7 @@ export function TranslationPage() {
                   className="h-10 w-full rounded-lg border border-[#252A34] bg-[#0F1115] px-3 text-sm text-[#F5F7FA] focus:border-[#FF6B2C] focus:outline-none"
                 >
                   <option value="auto">Auto-detect</option>
-                  {languages.map((lang) => (
+                  {translationLanguages.map((lang) => (
                     <option key={lang.code} value={lang.code}>
                       {lang.name} ({lang.native_name})
                     </option>
@@ -235,7 +251,7 @@ export function TranslationPage() {
                   onChange={(e) => setTargetLanguage(e.target.value)}
                   className="h-10 w-full rounded-lg border border-[#252A34] bg-[#0F1115] px-3 text-sm text-[#F5F7FA] focus:border-[#FF6B2C] focus:outline-none"
                 >
-                  {languages.map((lang) => (
+                  {translationLanguages.map((lang) => (
                     <option key={lang.code} value={lang.code}>
                       {lang.name} ({lang.native_name})
                     </option>
@@ -286,7 +302,6 @@ export function TranslationPage() {
                   <Button
                     type="submit"
                     isLoading={translateMutation.isPending}
-                    disabled={!sourceText.trim()}
                     leftIcon={<Languages className="h-4 w-4" />}
                   >
                     Translate
@@ -344,6 +359,7 @@ export function TranslationPage() {
                         type="button"
                         variant="secondary"
                         size="sm"
+                        disabled={!translatedTargetSupportsTts}
                         isLoading={speakMutation.isPending}
                         leftIcon={<Volume2 className="h-3.5 w-3.5" />}
                         onClick={handleSpeakTranslation}
@@ -351,6 +367,12 @@ export function TranslationPage() {
                         Speak Translation
                       </Button>
                     </div>
+                    {!translatedTargetSupportsTts && (
+                      <p className="text-[11px] text-[#7D8594]">
+                        Speech playback is available for English, Hindi, Tamil, Kannada, Malayalam,
+                        and Telugu only.
+                      </p>
+                    )}
                     {audioUrl && <audio controls autoPlay src={audioUrl} className="w-full" />}
                   </div>
                 ) : (

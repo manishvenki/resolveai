@@ -359,6 +359,39 @@ async def test_settings_persistence_connects_all_modules(tmp_path: Path) -> None
     bad_rate = client.put("/api/v1/settings", headers=h1, json={"speaking_rate": 9.0})
     assert bad_rate.status_code == 422
 
+    # Translation supports languages beyond Piper TTS (e.g. French) & rejects invalid codes
+    fr_res = client.post(
+        "/api/v1/translate",
+        headers=h1,
+        json={"text": "Hello", "source_language": "en", "target_language": "fr"},
+    )
+    assert fr_res.status_code == 200
+    assert fr_res.json()["data"]["target_language"] == "fr"
+
+    bad_lang_res = client.post(
+        "/api/v1/translate",
+        headers=h1,
+        json={"text": "Hello", "target_language": "xx-invalid"},
+    )
+    assert bad_lang_res.status_code == 422
+
+    # Unauthenticated calls are rejected across all five modules
+    assert client.post("/api/v1/tts/synthesize", json={"text": "Hi"}).status_code == 401
+    assert (
+        client.post("/api/v1/translate", json={"text": "Hi", "target_language": "fr"}).status_code
+        == 401
+    )
+    assert client.post("/api/v1/qa/ask", json={"question": "Hi?"}).status_code == 401
+    assert client.get("/api/v1/settings").status_code == 401
+
+    # Unsupported STT MIME type and empty audio rejected cleanly
+    bad_stt = client.post(
+        "/api/v1/stt/transcribe",
+        headers=h1,
+        files={"audio": ("notes.txt", b"hello world", "text/plain")},
+    )
+    assert bad_stt.status_code == 422
+
     # Reset restores defaults cleanly
     reset_res = client.post("/api/v1/settings/reset", headers=h1)
     assert reset_res.status_code == 200

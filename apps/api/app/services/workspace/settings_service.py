@@ -17,12 +17,18 @@ from app.schemas.workspace import (
     LanguageCapabilityPublic,
     SettingsWorkspacePayload,
     SpeechEngineCapabilities,
+    TranslationLanguageDescriptor,
     UpdateUserSettingsRequest,
     UserSettingsPublic,
 )
 from app.services.ai.providers import PiperTTSProvider
 from app.services.ai.registry import AIProviderRegistry
-from app.services.voice.languages import LANGUAGE_CATALOG, normalize_language_code
+from app.services.voice.languages import (
+    LANGUAGE_CATALOG,
+    TRANSLATION_LANGUAGES,
+    normalize_language_code,
+    normalize_translation_language,
+)
 from app.services.workspace.custom_models_service import CustomVoiceModelService
 
 
@@ -187,17 +193,28 @@ class WorkspaceSettingsService:
             current.translation_temperature = round(float(data["translation_temperature"]), 2)
 
         if "translation_source_language" in data:
-            current.translation_source_language = self._validate_optional_language(
-                data["translation_source_language"], "translation_source_language"
-            )
+            raw_src = data["translation_source_language"]
+            if raw_src is None or str(raw_src).strip().lower() in {"", "auto"}:
+                current.translation_source_language = None
+            else:
+                src_cfg = normalize_translation_language(str(raw_src))
+                if src_cfg is None:
+                    raise ValidationAppError(
+                        f"Unsupported language '{raw_src}' for 'translation_source_language'."
+                    )
+                current.translation_source_language = src_cfg.code
 
         if (
             "translation_target_language" in data
             and data["translation_target_language"] is not None
         ):
-            current.translation_target_language = self._validate_required_language(
-                data["translation_target_language"], "translation_target_language"
-            )
+            raw_tgt = str(data["translation_target_language"])
+            tgt_cfg = normalize_translation_language(raw_tgt)
+            if tgt_cfg is None:
+                raise ValidationAppError(
+                    f"Unsupported language '{raw_tgt}' for 'translation_target_language'."
+                )
+            current.translation_target_language = tgt_cfg.code
 
         if "qa_model" in data and data["qa_model"] is not None:
             qa_model = str(data["qa_model"]).strip()
@@ -284,10 +301,22 @@ class WorkspaceSettingsService:
             for m in list_allowed_gemini_models(self._settings)
         ]
 
+        tts_supported_codes = {lang.code for lang in languages if lang.tts_supported}
+        translation_catalog = [
+            TranslationLanguageDescriptor(
+                code=cfg.code,
+                name=cfg.name,
+                native_name=cfg.native_name,
+                tts_supported=cfg.code in tts_supported_codes,
+            )
+            for cfg in TRANSLATION_LANGUAGES.values()
+        ]
+
         return SettingsWorkspacePayload(
             settings=settings_to_public(record),
             capabilities=SpeechEngineCapabilities(),
             languages=languages,
+            translation_languages=translation_catalog,
             tts_models=tts_models,
             stt_models=stt_catalog,
             llm_models=llm_catalog,

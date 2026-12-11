@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import { Download, RotateCcw, Settings2, Sparkles, Volume2 } from "lucide-react";
+import { Download, Pause, Play, RotateCcw, Settings2, Sparkles, Volume2 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -33,8 +33,10 @@ export function TextToSpeechPage() {
   const [sentenceSilence, setSentenceSilence] = useState(0.0);
   const [normalizeAudio, setNormalizeAudio] = useState(true);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [isPlaying, setIsPlaying] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lastSynthesizedMeta, setLastSynthesizedMeta] = useState<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const initializedRef = useRef(false);
 
   const readyModels = (workspaceQuery.data?.tts_models ?? []).filter((m) => m.status === "ready");
@@ -119,8 +121,17 @@ export function TextToSpeechPage() {
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (!text.trim() || synthMutation.isPending) return;
+    if (synthMutation.isPending) return;
+    if (!text.trim()) {
+      setErrorMsg("Please enter text to synthesize speech.");
+      return;
+    }
+    if (readyModels.length === 0) {
+      setErrorMsg("No ready Piper voice models are available.");
+      return;
+    }
     setErrorMsg(null);
+    setIsPlaying(false);
     synthMutation.mutate({
       text: text.trim(),
       language_code: languageCode,
@@ -130,6 +141,16 @@ export function TextToSpeechPage() {
       sentence_silence: sentenceSilence,
       normalize_audio: normalizeAudio,
     });
+  };
+
+  const handleTogglePlayback = async () => {
+    const el = audioRef.current;
+    if (!el) return;
+    if (el.paused) {
+      await el.play();
+    } else {
+      el.pause();
+    }
   };
 
   if (workspaceQuery.isLoading) {
@@ -267,10 +288,9 @@ export function TextToSpeechPage() {
                   <Button
                     type="submit"
                     isLoading={synthMutation.isPending}
-                    disabled={!text.trim() || readyModels.length === 0}
                     leftIcon={<Volume2 className="h-4 w-4" />}
                   >
-                    Generate Speech
+                    {audioUrl ? "Regenerate Speech" : "Generate Speech"}
                   </Button>
                   <Button
                     type="button"
@@ -297,24 +317,41 @@ export function TextToSpeechPage() {
 
             {audioUrl && (
               <div className="mt-6 space-y-3 rounded-xl border border-[#262B36] bg-[#0F1218] p-4">
-                <div className="flex items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2 text-xs font-medium text-[#D1D7E2]">
                     <Sparkles className="h-4 w-4 text-[#FF6B2C]" />
                     <span>Generated Audio Playback</span>
                   </div>
-                  <a
-                    href={audioUrl}
-                    download="resolveai-speech.wav"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#2B313E] bg-[#161A23] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:border-[#FF6B2C]/60"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    Download WAV
-                  </a>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      leftIcon={
+                        isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />
+                      }
+                      onClick={() => void handleTogglePlayback()}
+                    >
+                      {isPlaying ? "Pause" : "Play Audio"}
+                    </Button>
+                    <a
+                      href={audioUrl}
+                      download="resolveai-speech.wav"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#2B313E] bg-[#161A23] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:border-[#FF6B2C]/60"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Download WAV
+                    </a>
+                  </div>
                 </div>
                 <audio
+                  ref={audioRef}
                   controls
                   autoPlay={savedSettings?.auto_play_audio ?? true}
                   src={audioUrl}
+                  onPlay={() => setIsPlaying(true)}
+                  onPause={() => setIsPlaying(false)}
+                  onEnded={() => setIsPlaying(false)}
                   className="w-full"
                 />
               </div>
